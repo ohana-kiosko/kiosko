@@ -30,6 +30,12 @@
 //   POST {a:'borraRegistro', rid}      (camarero: los suyos sin revisar; dueño: cualquiera)
 //   POST {a:'revisaRegistro', rid, st:'ok'|'no'}  (dueño)
 //   El horario previsto lo pone el dueño en config.horario = [{id, p, f:'AAAA-MM-DD', d:'HH:MM', h:'HH:MM', nota}].
+//   Tablón (dueño, 30 nov 2026: «que yo pueda añadir ahí los horarios y una imagen… y ellos lo vean»):
+//   POST {a:'img', datos:'data:image/jpeg;base64,…'}  (dueño)  -> {img}  guarda la foto en kiosko/img/<img>.jpg (privada)
+//   POST {a:'aviso', aviso:{tit, txt, img, para:['todos']|[ids]}}  (dueño) -> lo publica en kiosko/tablon.json
+//   POST {a:'borraAviso', id}         (dueño)  -> lo quita (y su foto)
+//   GET  ?a=img&id=<img>              (dueño, o camarero si el aviso es para él) -> la foto
+//   POST {a:'registro', p, …}         (dueño)  -> apunta horas a un camarero; quedan ya revisadas («puesta por Dirección»)
 //
 // «En directo» (dueño, 23 nov 2026: «que pueda ir viendo lo que va pasando en caja»). Si el proyecto tiene una base Redis
 // conectada (variables KV_REST_API_URL y KV_REST_API_TOKEN, o UPSTASH_REDIS_REST_URL y UPSTASH_REDIS_REST_TOKEN, las pone
@@ -65,6 +71,33 @@ async function escribir(ruta, obj) {
   return true;
 }
 
+// Ficheros binarios (fotos del tablón) en el mismo almacén privado.
+async function escribirBin(ruta, buf, tipo) {
+  const t = tokBlob();
+  const r = await fetch(API_BLOB + '?pathname=' + encodeURIComponent(ruta), {
+    method: 'PUT',
+    headers: { authorization: 'Bearer ' + t, 'x-api-version': '13', 'x-vercel-blob-store-id': tienda(t), 'x-vercel-blob-access': 'private',
+      'x-add-random-suffix': '0', 'x-allow-overwrite': '1', 'x-content-type': tipo, 'x-cache-control-max-age': '3600' },
+    body: buf,
+  });
+  if (!r.ok) { console.error('Blob escribir', ruta, r.status); throw new Error('No se pudo guardar la foto (' + r.status + ')'); }
+}
+async function leerBin(ruta) {
+  const t = tokBlob();
+  const r = await fetch('https://' + tienda(t) + '.private.blob.vercel-storage.com/' + ruta, { headers: { authorization: 'Bearer ' + t } });
+  if (!r.ok) return null;
+  return Buffer.from(await r.arrayBuffer());
+}
+async function borrarBlob(ruta) { // si falla no pasa nada: solo queda la foto sin usar
+  try {
+    const t = tokBlob();
+    await fetch(API_BLOB + 'delete', { method: 'POST', headers: { authorization: 'Bearer ' + t, 'x-api-version': '13', 'x-vercel-blob-store-id': tienda(t), 'content-type': 'application/json' },
+      body: JSON.stringify({ urls: ['https://' + tienda(t) + '.private.blob.vercel-storage.com/' + ruta] }) });
+  } catch (e) { console.error('Blob borrar', ruta, e.message); }
+}
+async function leeTablon() { const r = await leer('kiosko/tablon.json'); return r && Array.isArray(r.lista) ? r : { lista: [] }; }
+const paraMi = (a, id) => a && (!Array.isArray(a.para) || !a.para.length || a.para.includes('todos') || a.para.includes(id));
+
 const RURL = () => (process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/$/, '');
 const RTOK = () => process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '';
 const hayRedis = () => !!(RURL() && RTOK());
@@ -92,7 +125,7 @@ const sinAcentos = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f
 const RE_F = /^\d{4}-\d{2}-\d{2}$/, RE_H = /^([01]\d|2[0-3]):[0-5]\d$/;
 async function leeRegistros() { const r = await leer('kiosko/registros.json'); return r && Array.isArray(r.lista) ? r : { lista: [] }; }
 // Lo que ve un camarero: solo lo suyo. Las correcciones del dueño (fix, valida, pagado) van por clave «id|…», así que se filtran por id.
-function datosDe(id, estado, config, regs) {
+function datosDe(id, estado, config, regs, tablon) {
   const c = config || {}, al = c.alias || {}, delCam = k => String(k).split('|')[0];
   const suyo = p => p === id || al[p] === id;
   const yo = (c.camareros || []).find(x => x && x.id === id) || null;
@@ -108,6 +141,7 @@ function datosDe(id, estado, config, regs) {
       horario: (c.horario || []).filter(h => h && h.p === id),
     },
     registros: regs.lista.filter(r => r.p === id),
+    avisos: ((tablon && tablon.lista) || []).filter(a => paraMi(a, id)).map(a => ({ id: a.id, t: a.t, tit: a.tit, txt: a.txt, img: a.img })),
   };
 }
 
@@ -136,18 +170,30 @@ module.exports = async (req, res) => {
     if (req.method === 'GET') {
       const q = quienEs(req, C);
       if (!q) return res.status(401).json({ error: 'Hay que volver a entrar.' });
+      if (a === 'img') {
+        const img = String(req.query.id || '');
+        if (!/^[A-Za-z0-9_-]{6,40}$/.test(img)) return res.status(400).json({ error: 'Foto no válida' });
+        if (q.startsWith('cam:')) {
+          const tab = await leeTablon();
+          if (!tab.lista.some(x => x.img === img && paraMi(x, q.slice(4)))) return res.status(403).json({ error: 'No permitido' });
+        } else if (q !== 'dueno') return res.status(403).json({ error: 'No permitido' });
+        const buf = await leerBin('kiosko/img/' + img + '.jpg');
+        if (!buf) return res.status(404).json({ error: 'La foto ya no está' });
+        res.setHeader('Content-Type', 'image/jpeg'); res.setHeader('Cache-Control', 'private, max-age=3600');
+        return res.status(200).end(buf);
+      }
       if (q.startsWith('cam:')) {
         if (a !== 'yo') return res.status(403).json({ error: 'No permitido' });
         const id = q.slice(4);
-        const [estado, config, regs] = await Promise.all([leer('kiosko/estado.json'), leer('kiosko/config.json'), leeRegistros()]);
+        const [estado, config, regs, tab] = await Promise.all([leer('kiosko/estado.json'), leer('kiosko/config.json'), leeRegistros(), leeTablon().catch(() => ({ lista: [] }))]);
         const cam = ((config && config.camareros) || []).find(x => x && x.id === id);
         if (!cam || cam.activo === false || !cam.cm) return res.status(401).json({ error: 'Hay que volver a entrar.' });
-        return res.status(200).json(datosDe(id, estado, config, regs));
+        return res.status(200).json(datosDe(id, estado, config, regs, tab));
       }
       if (a === 'config') return res.status(200).json({ config: (await leer('kiosko/config.json')) || {} });
       if (a === 'todo' && q === 'dueno') {
-        const [estado, config, vivo, regs] = await Promise.all([leer('kiosko/estado.json'), leer('kiosko/config.json'), leeVivo().catch(() => null), leeRegistros().catch(() => ({ lista: [] }))]);
-        return res.status(200).json({ estado: estado || null, config: config || {}, vivo: vivo || null, registros: regs.lista, modo: hayRedis() ? 'redis' : 'blob' });
+        const [estado, config, vivo, regs, tab] = await Promise.all([leer('kiosko/estado.json'), leer('kiosko/config.json'), leeVivo().catch(() => null), leeRegistros().catch(() => ({ lista: [] })), leeTablon().catch(() => ({ lista: [] }))]);
+        return res.status(200).json({ estado: estado || null, config: config || {}, vivo: vivo || null, registros: regs.lista, avisos: tab.lista, modo: hayRedis() ? 'redis' : 'blob' });
       }
       if (a === 'vivo' && q === 'dueno') return res.status(200).json({ vivo: (await leeVivo()) || null, modo: hayRedis() ? 'redis' : 'blob' });
       return res.status(400).json({ error: 'Acción no válida' });
@@ -179,15 +225,16 @@ module.exports = async (req, res) => {
     }
     const q = quienEs(req, C);
     if (!q) return res.status(401).json({ error: 'Hay que volver a entrar.' });
-    if (b.a === 'registro' && q.startsWith('cam:')) {
-      const id = q.slice(4), tipo = b.tipo === 'extra' ? 'extra' : 'trabajo';
+    if (b.a === 'registro' && (q.startsWith('cam:') || q === 'dueno')) {
+      const dir = q === 'dueno', id = dir ? String(b.p || '') : q.slice(4), tipo = b.tipo === 'extra' ? 'extra' : 'trabajo';
       const f = String(b.f || ''), d = String(b.d || ''), h = String(b.h || ''), nota = String(b.nota || '').trim().slice(0, 300);
       if (!RE_F.test(f) || !RE_H.test(d) || !RE_H.test(h) || d === h) return res.status(400).json({ error: 'Pon el día y las horas de inicio y fin.' });
       const config = (await leer('kiosko/config.json')) || {};
       const cam = (config.camareros || []).find(x => x && x.id === id);
-      if (!cam || cam.activo === false || !cam.cm) return res.status(401).json({ error: 'Hay que volver a entrar.' });
+      if (dir ? !cam : (!cam || cam.activo === false || !cam.cm)) return res.status(dir ? 400 : 401).json({ error: dir ? 'Ese camarero no está en la lista.' : 'Hay que volver a entrar.' });
       const regs = await leeRegistros();
-      const r = { id: crypto.randomBytes(6).toString('base64url'), p: id, nm: cam.nm, tipo, f, d, h, nota, t: Date.now(), st: 'pend' };
+      const r = { id: crypto.randomBytes(6).toString('base64url'), p: id, nm: cam.nm, tipo, f, d, h, nota, t: Date.now(), st: dir ? 'ok' : 'pend' };
+      if (dir) { r.dir = 1; r.rev = r.t; }
       regs.lista.push(r); if (regs.lista.length > 3000) regs.lista = regs.lista.slice(-3000);
       await escribir('kiosko/registros.json', regs);
       return res.status(200).json({ ok: true, registro: r });
@@ -208,6 +255,35 @@ module.exports = async (req, res) => {
       return res.status(200).json({ ok: true, registro: r });
     }
     if (q.startsWith('cam:')) return res.status(403).json({ error: 'No permitido' });
+    if (b.a === 'img' && q === 'dueno') {
+      const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String(b.datos || ''));
+      if (!m) return res.status(400).json({ error: 'La foto tiene que ser JPG.' });
+      const buf = Buffer.from(m[1], 'base64');
+      if (buf.length > 2.5e6) return res.status(413).json({ error: 'La foto es demasiado grande.' });
+      if (!(buf[0] === 0xFF && buf[1] === 0xD8)) return res.status(400).json({ error: 'La foto tiene que ser JPG.' });
+      const img = crypto.randomBytes(12).toString('base64url');
+      await escribirBin('kiosko/img/' + img + '.jpg', buf, 'image/jpeg');
+      return res.status(200).json({ ok: true, img });
+    }
+    if (b.a === 'aviso' && q === 'dueno') {
+      const v = b.aviso || {}, tit = String(v.tit || '').trim().slice(0, 120), txt = String(v.txt || '').trim().slice(0, 4000);
+      const img = /^[A-Za-z0-9_-]{6,40}$/.test(String(v.img || '')) ? String(v.img) : '';
+      const para = Array.isArray(v.para) && v.para.length ? v.para.map(String).slice(0, 50) : ['todos'];
+      if (!tit && !txt && !img) return res.status(400).json({ error: 'Escribe algo o pon una foto.' });
+      const tab = await leeTablon();
+      const a = { id: crypto.randomBytes(6).toString('base64url'), t: Date.now(), tit, txt, img, para };
+      tab.lista.unshift(a); if (tab.lista.length > 300) tab.lista = tab.lista.slice(0, 300);
+      await escribir('kiosko/tablon.json', tab);
+      return res.status(200).json({ ok: true, aviso: a });
+    }
+    if (b.a === 'borraAviso' && q === 'dueno') {
+      const tab = await leeTablon(), a = tab.lista.find(x => x.id === b.id);
+      if (!a) return res.status(404).json({ error: 'Ya no existe' });
+      tab.lista = tab.lista.filter(x => x.id !== b.id);
+      await escribir('kiosko/tablon.json', tab);
+      if (a.img && !tab.lista.some(x => x.img === a.img)) await borrarBlob('kiosko/img/' + a.img + '.jpg');
+      return res.status(200).json({ ok: true });
+    }
     if (b.a === 'subir' && q === 'tpv') {
       const d = b.datos;
       if (!d || typeof d !== 'object' || !Array.isArray(d.cierres) || !Array.isArray(d.fichajes)) return res.status(400).json({ error: 'Datos no válidos' });

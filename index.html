@@ -1750,7 +1750,7 @@ function datosVivo(){
   const top=Object.entries(pv).map(([n,y])=>[n,y.u,r2(y.i)]).sort((a,b)=>b[2]-a[2]).slice(0,25);
   let cuentas=[];try{cuentas=ACCS.filter(n=>n!==QUICK&&ACC[n]&&!ACC[n].hidden&&['due','part'].includes(accState(n))).map(n=>{const t=accTotal(n);return {n:String(n),t,p:r2(t-ACC[n].paid),u:Object.values(ACC[n].items||{}).reduce((a,b)=>a+(+b||0),0)}})}catch(e){}
   const dentro=FICHAJES.filter(f=>f&&f.in&&!f.out&&!esAdmId(f.p)&&Date.now()-f.in<16*3600e3).map(f=>({nm:(STAFF.find(x=>x.id===f.p)||{}).nm||f.p,in:hEf(f,'in')}));
-  const ped={};try{const L=pedidoLines();Object.keys(L).forEach(k=>ped[k]=L[k].map(r=>({nm:r.nm,q:r.q,hay:r.hay,who:r.by?r.by.who:null,t:r.by?r.by.t:null})))}catch(e){}
+  const ped={};try{const L=pedidoLines();Object.keys(L).forEach(k=>ped[k]=L[k].map(r=>({k:r.k||null,nm:r.nm,q:r.q,hay:r.hay,who:r.by?r.by.who:null,t:r.by?r.by.t:null})))}catch(e){}
   return {t:Date.now(),caja:datosPanel().caja,cobros:COBROS.slice(-600).map(c=>({t:c.t,amt:r2(+c.amt||0),how:c.how,who:c.who,acc:c.acc==null?'':String(c.acc)})),top,cuentas,dentro,
     retiradas:(CAJA&&CAJA.abierta&&CAJA.retiradas)||[],mg:(()=>{try{return margenDe(SALES)}catch(e){return null}})(),pedidos:ped,provs:provs().map(p=>({nm:p.nm,tel:p.tel||''}))}}
 async function subeVivo(forzar){if(!PANEL||vivoSub||navigator.onLine===false)return;
@@ -1760,7 +1760,11 @@ async function subeVivo(forzar){if(!PANEL||vivoSub||navigator.onLine===false)ret
     if(r.modo&&r.modo!==VIVO_MODO){VIVO_MODO=r.modo;lsS('ohk-vivo-modo',r.modo)}
     if(VIVO_MODO!=='redis'){const c=vivoCupo();c.n++;lsS('ohk-vivo-n',c)}}catch(e){}finally{vivoSub=false}}
 /* Teléfonos de proveedores puestos desde el móvil (config.provTel) y pedidos enviados desde el móvil (config.enviados). */
-function aplicaProvs(){const t=CFG&&CFG.provTel;if(!t||typeof t!=='object')return;Object.entries(t).forEach(([n,tel])=>{const p=provDe(n);if(p)p.tel=String(tel||'');else if(n)PROVS.push({nm:n,tel:String(tel||'')})})}
+function aplicaProvs(){
+  /* Proveedor de cada producto cambiado desde el panel del móvil (config.provProd = {clave del almacén: proveedor}, 30 nov 2026). */
+  const pp=CFG&&CFG.provProd;if(pp&&typeof pp==='object'){let cambio=false;Object.entries(pp).forEach(([k,pv])=>{pv=String(pv||'').trim();if(!pv||!STOCK[k]||STOCK[k].pv===pv)return;
+    STOCK[k].pv=pv;FALTAS.forEach(f=>{if(f.k===k)f.pv=pv});cambio=true;if(!provDe(pv))PROVS.push({nm:pv,tel:''})});if(cambio){try{guardar()}catch(e){}}}
+  const t=CFG&&CFG.provTel;if(!t||typeof t!=='object')return;Object.entries(t).forEach(([n,tel])=>{const p=provDe(n);if(p)p.tel=String(tel||'');else if(n)PROVS.push({nm:n,tel:String(tel||'')})})}
 function envMovil(pv){const e=CFG&&CFG.enviados&&CFG.enviados[pv];return e&&Date.now()-e.t<4*864e5?`<span class="pill p-ok">Enviado desde el móvil ${esc(cuandoTxt(e.t))}</span>`:''}
 async function subePanel(){if(!PANEL||subiendo||navigator.onLine===false)return;subiendo=true;
   try{await panelApi('POST','subir',{datos:datosPanel()});panelSucio=false;panelUlt=Date.now();lsS('ohk-panel-ult',panelUlt);panelMsg=''}

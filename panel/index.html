@@ -149,7 +149,7 @@ const hace=t=>{if(!t)return 'nunca';const m=Math.round((Date.now()-t)/60000);if(
 /* Espacio del camarero (fase 4, 30 nov 2026): el mismo panel, entrando con su nombre y la clave del móvil que le pone Dirección.
    Solo recibe sus datos (GET ?a=yo) y ve una pantalla: horario previsto, horas trabajadas y horas extra, cada cosa aparte,
    y un formulario para apuntar horas trabajadas o extra. Dirección las revisa en Camareros. */
-let REGS=[], YO=null, SEMY=lunesDe(ymd(Date.now())), MESY=ymd(Date.now()).slice(0,7), LOGM=/camarero/.test(location.search)?'cam':(lsG('ohp-logm')||'dueno');
+let AVISOS=[], IMGC={}, REGS=[], YO=null, SEMY=lunesDe(ymd(Date.now())), MESY=ymd(Date.now()).slice(0,7), LOGM=/camarero/.test(location.search)?'cam':(lsG('ohp-logm')||'dueno');
 const esCam=()=>!!(TOK&&TOK.startsWith('cam_'));
 const minHM=(d,h)=>{const a=d.split(':').map(Number),b=h.split(':').map(Number);let m=(b[0]*60+b[1])-(a[0]*60+a[1]);if(m<=0)m+=1440;return m};
 const ST_REG={pend:['p-warn','Sin revisar'],ok:['p-ok','Revisado'],no:['p-bad','Rechazado']};
@@ -194,8 +194,8 @@ function resumenMes(id,mes,F){F=F||fichajes();const c=camDe(id);const sems=[];le
 const dentro=(id,F)=>(F||fichajes()).filter(f=>f.p===id&&!f.out).pop();
 
 async function carga(){if(cargando)return;cargando=true;error='';pinta();
-  try{if(esCam()){const r=await api('GET','yo');EST=r.estado;CFG=r.config||{};YO=r.yo;REGS=r.registros||[]}
-    else{const r=await api('GET','todo');EST=r.estado;CFG=r.config||{};VIVO=r.vivo||null;REGS=r.registros||[];const m=r.modo||'blob';if(m!==MODO){MODO=m;relojVivo()}}}catch(e){error=e.message}
+  try{if(esCam()){const r=await api('GET','yo');EST=r.estado;CFG=r.config||{};YO=r.yo;REGS=r.registros||[];AVISOS=r.avisos||[]}
+    else{const r=await api('GET','todo');EST=r.estado;CFG=r.config||{};VIVO=r.vivo||null;REGS=r.registros||[];AVISOS=r.avisos||[];const m=r.modo||'blob';if(m!==MODO){MODO=m;relojVivo()}}}catch(e){error=e.message}
   cargando=false;pinta()}
 async function guardaCfg(msg){const c=config();const copia=Object.assign({},c);delete copia.sinGuardar;
   try{const r=await api('POST','config',{config:copia});c.t=r.t;delete c.sinGuardar;if(Array.isArray(r.camareros))c.camareros=r.camareros;toast(msg||'Guardado. La tablet lo recoge en unos minutos.')}catch(e){toast('No se pudo guardar: '+e.message)}pinta()}
@@ -240,8 +240,8 @@ function vYo(){const id=YO.id,F=fichajes(),hoy=ymd(Date.now()),hoyL=lunesDe(hoy)
   const rT=REGS.filter(r=>r.tipo==='trabajo'&&r.f>=SEMY&&r.f<=finS).sort((a,b)=>a.f<b.f?-1:1);
   const rm=resumenMes(id,MESY,F),rE=REGS.filter(r=>r.tipo==='extra'&&r.f.slice(0,7)===MESY).sort((a,b)=>a.f<b.f?-1:1);
   const sumE=st=>rE.filter(r=>r.st===st).reduce((a,r)=>a+minHM(r.d,r.h),0);
-  const regLi=r=>`<div class="it" style="cursor:default"><div class="sp"><div class="t">${regTxt(r)}</div>${r.nota?`<div class="s">${esc(r.nota)}</div>`:''}</div><span class="pill ${ST_REG[r.st][0]}">${ST_REG[r.st][1]}</span>${r.st==='pend'?`<button class="btn sm" data-rb="${esc(r.id)}" aria-label="Quitar">Quitar</button>`:''}</div>`;
-  return `<section class="card"><h2>Horario previsto</h2>
+  const regLi=r=>`<div class="it" style="cursor:default"><div class="sp"><div class="t">${regTxt(r)}</div>${r.nota||r.dir?`<div class="s">${r.dir?'Puesta por Dirección':''}${r.nota&&r.dir?' · ':''}${esc(r.nota||'')}</div>`:''}</div><span class="pill ${r.dir?'p-ok':ST_REG[r.st][0]}">${r.dir?'De Dirección':ST_REG[r.st][1]}</span>${r.st==='pend'?`<button class="btn sm" data-rb="${esc(r.id)}" aria-label="Quitar">Quitar</button>`:''}</div>`;
+  return `${vAvisos(AVISOS,false)}<section class="card"><h2>Horario previsto</h2>
     <p class="muted" style="font-size:13px;margin:4px 0 6px">Lo que te ha puesto Dirección. Esta semana: <b>${hTxt(semH.reduce((a,h)=>a+minHM(h.d,h.h),0))}</b> previstas.</p>
     <div class="list">${prox.map(h=>`<div class="it" style="cursor:default"><div class="sp"><div class="t">${diaTxt(h.f)}</div>${h.nota?`<div class="s">${esc(h.nota)}</div>`:''}</div><div class="n"><b>${h.d}–${h.h}</b><div class="s" style="text-align:right">${hTxt(minHM(h.d,h.h))}</div></div></div>`).join('')||'<p class="muted" style="margin:0">Todavía no tienes turnos previstos.</p>'}</div></section>
   <section class="card"><h2>Horas trabajadas</h2><div class="nav" style="margin-top:6px"><button class="btn sm" id="ysp" aria-label="Semana anterior">‹</button><b>Semana ${semTxt(SEMY)}</b><button class="btn sm" id="ysn" aria-label="Semana siguiente" ${SEMY>=hoyL?'disabled':''}>›</button></div>
@@ -263,7 +263,7 @@ function vYo(){const id=YO.id,F=fichajes(),hoy=ymd(Date.now()),hoyL=lunesDe(hoy)
     <button class="btn pri" id="yok">Apuntar</button><div id="ym" role="status"></div>
     <p class="muted" style="font-size:12.5px;margin:0">Dirección lo revisa. Mientras no lo revise, lo puedes quitar.</p></section>`}
 let YTIPO='trabajo';
-function aYo(){
+function aYo(){activaAvisos();
   $('#ysp').onclick=()=>{SEMY=masDias(SEMY,-7);pinta()};$('#ysn').onclick=()=>{SEMY=masDias(SEMY,7);pinta()};
   $('#ymp').onclick=()=>{MESY=mesMas(MESY,-1);pinta()};$('#ymn').onclick=()=>{MESY=mesMas(MESY,1);pinta()};
   $$('[data-yt]').forEach(b=>b.onclick=()=>{YTIPO=b.dataset.yt;pinta();$('#yap').scrollIntoView({block:'start'})});
@@ -271,6 +271,51 @@ function aYo(){
   $('#yok').onclick=async()=>{const f=$('#yf').value,d=$('#yd').value,h=$('#yh').value;if(!f||!d||!h){$('#ym').innerHTML='<div class="err">Pon el día y las horas de inicio y fin.</div>';return}
     $('#yok').disabled=true;try{const r=await api('POST','registro',{tipo:YTIPO,f,d,h,nota:$('#yn').value});REGS.push(r.registro);toast('Apuntado. Dirección lo verá en su panel.');
       if(YTIPO==='trabajo'){SEMY=lunesDe(f)}else MESY=f.slice(0,7);pinta()}catch(e){$('#ym').innerHTML='<div class="err">'+esc(e.message)+'</div>';$('#yok').disabled=false}}}
+
+/* ---------- Tablón: avisos con texto y foto que Dirección publica para los camareros (30 nov 2026) ----------
+   Las fotos son privadas: se piden con el token (x-tok) y se enseñan como blob. */
+const paraTxt=a=>!a.para||!a.para.length||a.para.includes('todos')?'Para todos':'Para '+a.para.map(nombre).join(', ');
+const fechaT=t=>new Date(t).toLocaleDateString('es-ES',{day:'numeric',month:'short'})+' · '+hhmm(t);
+function vAvisos(L,dir){if(!dir&&!L.length)return '';return `<section class="card"><h2>${dir?'Publicado para los camareros':'Avisos de Dirección'}</h2><div class="list">${L.map(a=>`<div style="padding:10px 0;border-top:1px solid var(--line)">
+   <div class="row"><div class="sp">${a.tit?`<b>${esc(a.tit)}</b><br>`:''}<span class="muted" style="font-size:12.5px">${fechaT(a.t)}${dir?' · '+esc(paraTxt(a)):''}</span></div>${dir?`<button class="btn sm" data-ab="${esc(a.id)}">Quitar</button>`:''}</div>
+   ${a.txt?`<p style="margin:6px 0 0;white-space:pre-wrap">${esc(a.txt)}</p>`:''}
+   ${a.img?`<button class="imgb" data-ver="${esc(a.img)}" style="display:block;margin-top:8px;padding:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--soft);width:100%;cursor:zoom-in" aria-label="Ver la foto en grande"><img data-img="${esc(a.img)}" alt="${esc(a.tit||'Foto')}" style="display:block;width:100%;max-height:420px;object-fit:contain;min-height:60px"></button>`:''}</div>`).join('')||'<p class="muted" style="margin:0">Todavía no has publicado nada.</p>'}</div></section>`}
+async function urlImg(id){if(IMGC[id])return IMGC[id];const r=await fetch(API+'?a=img&id='+encodeURIComponent(id),{headers:{'x-tok':TOK}});if(!r.ok)throw new Error('No se pudo cargar la foto');IMGC[id]=URL.createObjectURL(await r.blob());return IMGC[id]}
+function activaAvisos(root){root=root||document;root.querySelectorAll('img[data-img]').forEach(im=>{if(im.src)return;urlImg(im.dataset.img).then(u=>{im.src=u}).catch(()=>{im.alt='No se pudo cargar la foto'})});
+  root.querySelectorAll('[data-ver]').forEach(b=>b.onclick=async()=>{try{const u=await urlImg(b.dataset.ver);hoja(`<div class="row"><h3>Foto</h3><button class="btn sm" data-x>Cerrar</button></div><img src="${u}" alt="Foto" style="width:100%;border-radius:10px">`)}catch(e){toast(e.message)}})}
+/* Reduce la foto en el móvil antes de subirla (lado mayor 1600 px, JPG): un horario en foto se sigue leyendo bien. */
+function fotoJpg(file){return new Promise((ok,ko)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{const k=Math.min(1,1600/Math.max(im.width,im.height)),cv=document.createElement('canvas');cv.width=Math.round(im.width*k);cv.height=Math.round(im.height*k);
+  const x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,cv.width,cv.height);x.drawImage(im,0,0,cv.width,cv.height);URL.revokeObjectURL(u);ok(cv.toDataURL('image/jpeg',.82))};im.onerror=()=>{URL.revokeObjectURL(u);ko(new Error('No se pudo leer esa foto'))};im.src=u})}
+function publicaAviso(){const act=cams().filter(x=>x.activo!==false);let foto=null;
+  hoja(`<div class="row"><h3>Publicar para los camareros</h3><button class="btn sm" data-x>Cancelar</button></div>
+  <section class="card" style="display:flex;flex-direction:column;gap:12px">
+   <div><div class="muted" style="font-size:13px;margin-bottom:6px">Para quién</div><div style="display:flex;flex-wrap:wrap;gap:10px 16px">
+    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-pa="todos" checked style="width:20px;height:20px"> Todos</label>
+    ${act.map(x=>`<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-pa="${esc(x.id)}" style="width:20px;height:20px"> ${esc(x.nm)}</label>`).join('')}</div></div>
+   <label class="f">Título<input class="inp" id="at" maxlength="120" placeholder="Ej.: Horario del puente"></label>
+   <label class="f">Texto (opcional)<textarea class="inp" id="ax2" rows="4" maxlength="4000" placeholder="Ej.: Isa abre a las 9:30; Ely entra a las 12:00 hasta el cierre."></textarea></label>
+   <label class="f">Foto (opcional)<input class="inp" id="af" type="file" accept="image/*"></label>
+   <img id="aprev" alt="" hidden style="width:100%;border-radius:10px;border:1px solid var(--line)">
+   <button class="btn pri" id="aok">Publicar</button><div id="am" role="status"></div></section>`,(o,cierra)=>{
+    const todos=o.querySelector('[data-pa="todos"]');o.querySelectorAll('[data-pa]').forEach(c=>c.onchange=()=>{if(c===todos&&c.checked)o.querySelectorAll('[data-pa]').forEach(y=>{if(y!==todos)y.checked=false});else if(c!==todos&&c.checked)todos.checked=false});
+    o.querySelector('#af').onchange=async e=>{const f=e.target.files&&e.target.files[0];foto=null;const pv=o.querySelector('#aprev');pv.hidden=true;if(!f)return;try{foto=await fotoJpg(f);pv.src=foto;pv.hidden=false}catch(er){toast(er.message)}};
+    o.querySelector('#aok').onclick=async()=>{const tit=o.querySelector('#at').value.trim(),txt=o.querySelector('#ax2').value.trim();if(!tit&&!txt&&!foto){toast('Escribe algo o pon una foto.');return}
+      let para=[...o.querySelectorAll('[data-pa]:checked')].map(c=>c.dataset.pa);if(!para.length)para=['todos'];if(para.includes('todos'))para=['todos'];
+      const b=o.querySelector('#aok');b.disabled=true;b.textContent=foto?'Subiendo la foto…':'Publicando…';
+      try{let img='';if(foto){img=(await api('POST','img',{datos:foto})).img}const r=await api('POST','aviso',{aviso:{tit,txt,img,para}});AVISOS.unshift(r.aviso);cierra();toast('Publicado. Lo verán al abrir su espacio.');pinta()}
+      catch(e){o.querySelector('#am').innerHTML='<div class="err">'+esc(e.message)+'</div>';b.disabled=false;b.textContent='Publicar'}}})}
+function horasPorDir(){const act=cams().filter(x=>x.activo!==false),hoy=ymd(Date.now());
+  hoja(`<div class="row"><h3>Apuntar horas a un camarero</h3><button class="btn sm" data-x>Cancelar</button></div>
+  <section class="card" style="display:flex;flex-direction:column;gap:12px">
+   <label class="f">Camarero<select class="inp" id="xp">${act.map(x=>`<option value="${esc(x.id)}">${esc(x.nm)}</option>`).join('')}</select></label>
+   <label class="f">Qué es<select class="inp" id="xt"><option value="extra">Horas extra</option><option value="trabajo">Horario trabajado</option></select></label>
+   <label class="f">Día<input class="inp" id="xf" type="date" value="${hoy}"></label>
+   <div class="row"><label class="f">Desde<input class="inp" id="xd" type="time"></label><label class="f">Hasta<input class="inp" id="xh" type="time"></label></div>
+   <label class="f">Nota (opcional)<input class="inp" id="xn" maxlength="300" placeholder="Ej.: se quedó a recoger la terraza"></label>
+   <button class="btn pri" id="xok">Apuntar</button>
+   <p class="muted" style="font-size:12.5px;margin:0">Le sale en su espacio como «De Dirección». No cambia los fichajes ni el pago de la tablet: si quieres que cuente en el pago, añade el fichaje en su ficha.</p></section>`,(o,cierra)=>{
+    o.querySelector('#xok').onclick=async()=>{const p=o.querySelector('#xp').value,f=o.querySelector('#xf').value,d=o.querySelector('#xd').value,h=o.querySelector('#xh').value;if(!p||!f||!d||!h){toast('Pon el día y las horas de inicio y fin.');return}
+      try{const r=await api('POST','registro',{p,tipo:o.querySelector('#xt').value,f,d,h,nota:o.querySelector('#xn').value});REGS.push(r.registro);cierra();toast('Apuntado. '+nombre(p)+' lo verá en su espacio.');pinta()}catch(e){toast(e.message)}}})}
 
 /* ---------- Dirección: horario previsto y registros de los camareros ---------- */
 const regsPend=()=>REGS.filter(r=>r.st==='pend').sort((a,b)=>a.t-b.t);
@@ -287,7 +332,7 @@ function editaHorario(id){const c=config();c.horario=Array.isArray(c.horario)?c.
      <label class="f">Nota (opcional)<input class="inp" id="hn" maxlength="120" placeholder="Ej.: abre ella; si hay gente, hasta el cierre"></label>
      <button class="btn pri" id="hok">Añadir</button><p class="muted" style="font-size:12.5px;margin:0">Pone el mismo turno cada día entre esas dos fechas. Si ya tenía turno ese día, se cambia.</p></section>
     <section class="card"><h2>Turnos previstos</h2><div class="list">${H.map(h=>`<div class="it" style="cursor:default"><div class="sp"><div class="t">${diaTxt(h.f)}${h.f<hoy?' <span class="pill p-mute">pasado</span>':''}</div><div class="s">${h.d}–${h.h} · ${hTxt(minHM(h.d,h.h))}${h.nota?' · '+esc(h.nota):''}</div></div><button class="btn sm" data-hb="${esc(h.id)}">Quitar</button></div>`).join('')||'<p class="muted" style="margin:0">Sin turnos.</p>'}</div></section>
-    <section class="card"><h2>Lo que ha apuntado en su móvil</h2><div class="list">${R.map(r=>`<div class="it" style="cursor:default;flex-wrap:wrap"><div class="sp"><div class="t">${r.tipo==='extra'?'Horas extra':'Horario trabajado'} · ${regTxt(r)}</div>${r.nota?`<div class="s">${esc(r.nota)}</div>`:''}</div><span class="pill ${ST_REG[r.st][0]}">${ST_REG[r.st][1]}</span>
+    <section class="card"><h2>Lo que ha apuntado en su móvil</h2><div class="list">${R.map(r=>`<div class="it" style="cursor:default;flex-wrap:wrap"><div class="sp"><div class="t">${r.tipo==='extra'?'Horas extra':'Horario trabajado'} · ${regTxt(r)}${r.dir?' · <span class="muted">puesta por ti</span>':''}</div>${r.nota?`<div class="s">${esc(r.nota)}</div>`:''}</div><span class="pill ${ST_REG[r.st][0]}">${ST_REG[r.st][1]}</span>
       ${r.st==='pend'?`<button class="btn sm pri" data-rv="${esc(r.id)}" data-st="ok">Revisado</button><button class="btn sm" data-rv="${esc(r.id)}" data-st="no">Rechazar</button>`:`<button class="btn sm" data-rv="${esc(r.id)}" data-st="pend">Deshacer</button>`}</div>`).join('')||'<p class="muted" style="margin:0">Nada todavía.</p>'}</div></section>`;
     o.querySelector('[data-x]').onclick=()=>o.remove();
     o.querySelectorAll('[data-hb]').forEach(b=>b.onclick=()=>{c.horario=c.horario.filter(h=>h.id!==b.dataset.hb);guardaCfg('Turno quitado.');draw(o)});
@@ -656,7 +701,11 @@ function vCamareros(){const c=config(),F=fichajes(),hoyL=lunesDe(ymd(Date.now())
    ${resM.length>1?`<tr><td><b>Total</b></td><td class="r">${hTxt(resM.reduce((a,r)=>a+r.tot,0))}</td><td class="r">${hTxt(resM.reduce((a,r)=>a+r.extra,0))}</td><td class="r"><b>${eur(resM.reduce((a,r)=>a+r.eur,0))}</b></td></tr>`:''}</tbody></table>
    <p class="muted" style="font-size:13px;margin:8px 0 0">Extra a ${eur(c.extra)}/h (se cambia en Ajustes). Cada semana cuenta en el mes de su domingo.</p></section>
   <button class="btn" id="cnew">Añadir camarero</button>
-  <section class="card"><h2>Espacio de los camareros</h2><p class="muted" style="font-size:13px;margin:4px 0 0">Cada uno entra desde su móvil en <b>kiosko-topaz.vercel.app/panel/?camarero</b> con su nombre y la clave del móvil que le pongas (toca su nombre › Cambiar). Ve su horario previsto, sus horas trabajadas y sus horas extra, y puede apuntar horas. Solo ve lo suyo.</p></section>
+  <section class="card" style="display:flex;flex-direction:column;gap:10px"><h2 style="margin:0">Espacio de los camareros</h2>
+   <p class="muted" style="font-size:13px;margin:0">Lo que pongas aquí les sale en su móvil (<b>kiosko-topaz.vercel.app/panel/?camarero</b>, entran con su nombre y la clave del móvil que les pones al tocar su nombre › Cambiar). Cada uno ve solo lo suyo.</p>
+   <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn pri" id="tnew">Publicar aviso o foto</button><button class="btn" id="xnew">Apuntar horas</button></div>
+   <p class="muted" style="font-size:12.5px;margin:0">Los horarios de cada uno: botón «Horario» junto a su nombre, arriba.</p></section>
+  ${vAvisos(AVISOS,true)}
   ${c.camareros.some(x=>x.activo===false)?`<section class="card"><h2>De baja</h2><div class="list">${c.camareros.filter(x=>x.activo===false).map(x=>`<button class="it" data-cam="${esc(x.id)}"><div class="sp t">${esc(x.nm)}</div><span class="pill p-mute">de baja</span></button>`).join('')}</div></section>`:''}`}
 function huerfanos(){const c=config(),n={};((EST&&EST.fichajes)||[]).forEach(f=>{if(!camDe(f.p)&&!c.alias[f.p])n[f.p]=(n[f.p]||0)+1});return Object.entries(n)}
 function aCamareros(){$$('[data-olv]').forEach(b=>b.onclick=()=>{const f=fichajes().find(z=>z.k===b.dataset.olv);if(f)editaFichaje(f.p,f,()=>pinta())});
@@ -665,6 +714,9 @@ function aCamareros(){$$('[data-olv]').forEach(b=>b.onclick=()=>{const f=fichaje
   $$('[data-cam]').forEach(b=>b.onclick=()=>hojaHoras(b.dataset.cam));
   $$('[data-wh]').forEach(b=>b.onclick=()=>hojaHoras(b.dataset.wh));
   $$('[data-hor]').forEach(b=>b.onclick=()=>editaHorario(b.dataset.hor));
+  $('#tnew').onclick=publicaAviso;$('#xnew').onclick=horasPorDir;activaAvisos();
+  $$('[data-ab]').forEach(b=>b.onclick=async()=>{if(b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='¿Seguro? Toca otra vez';setTimeout(()=>{b.dataset.ok='';b.textContent='Quitar'},4000);return}
+    try{await api('POST','borraAviso',{id:b.dataset.ab});AVISOS=AVISOS.filter(a=>a.id!==b.dataset.ab);toast('Quitado.');pinta()}catch(e){toast(e.message)}});
   $$('[data-rv]').forEach(b=>b.onclick=()=>revisaReg(b.dataset.rv,b.dataset.st));
   $('#cnew').onclick=()=>editaCam(null)}
 function verCam(id){const x=camDe(id);if(!x)return;let mes=MES;

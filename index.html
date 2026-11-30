@@ -427,13 +427,13 @@ const COSTES_FACT={destilado:12.42,premium:21.97,licor:10.61,ron:10.32,schweppes
   energetica:.89,agua:.22,manzanilla:6.70,leche:1.28,condensada:3.90,colacao:.32,zumo:2.60,
   hielo:.438,barril:168.40,heineken0:42.20/24,carbonico:39.25,p_jamon:3.50,santaana:1.00,m_ruffles:.62,
   /* 30 nov 2026: albarán 233738/A de Distribuciones Castaño (27/11/26): manzanilla Gabriela 75 cl 6,99 €; queso Sansueña 17,60 €/kg
-     (papelón de 80 g = 1,41 €); chicharrón de Cádiz 16,30 €/kg (papelón de 40 g, como los embutidos = 0,65 €). Bebidas Chipiona
+     (papelón de 80 g = 1,41 €); chicharrón de Cádiz 16,30 €/kg (papelón de 100 g, lo dijo el dueño = 1,63 €). Bebidas Chipiona
      (factura 2026/26/8734): barril Cruzcampo 50 L 168,40 €, igual que antes. */
-  p_queso:Math.round(.080*17.60*100)/100,p_chicharron:Math.round(.040*16.30*100)/100};
+  p_queso:Math.round(.080*17.60*100)/100,p_chicharron:Math.round(.100*16.30*100)/100};
 COSTES_FACT.manzanilla=6.99;
 [['santaana',24],['m_ruffles',30]].forEach(([k,n])=>{if(STOCK[k]&&STOCK[k].ped)STOCK[k].ped.cada=n});
 Object.keys(COSTES_FACT).forEach(k=>{if(STOCK[k])STOCK[k].c=COSTES_FACT[k]});
-const STOCK0=JSON.parse(JSON.stringify(STOCK)),CATV=17;
+const STOCK0=JSON.parse(JSON.stringify(STOCK)),CATV=18;
 const canMake=m=>true;
 
 /* ---------- Imágenes de producto: estilo realista con volumen (sin marcas) ---------- */
@@ -1857,6 +1857,7 @@ function cargar(){let d;try{d=JSON.parse(localStorage.getItem(SK)||'null')}catch
   /* 23 nov 2026, facturas en papel: Bebidas Chipiona (barril 50 L 168,40; Heineken 0,0 caja 24 a 42,20; CO2 10 kg 39,25),
      Oli Castaño (taquitos de jamón 3,50 el paquete = 1 papelón) y Corbacho/Matutano (Santa Ana caja 24 a 1,00; Ruffles jamón caja 30 a 0,62). Sin IVA. */
   /* Hielos Villalba, factura 260682: saca de cubitos de 10 kg a 4,38 € sin IVA. El hielo pasa a contarse en kg (antes bolsas de 2 kg). */
+  if(!(d.CATV>=18)&&d.CATV>=17){if(STOCK.p_chicharron)STOCK.p_chicharron.c=COSTES_FACT.p_chicharron;const x=MENU.find(m=>/^x/.test(m.id)&&/chicharr/.test(norm(m.nm)));const sid=x&&x.r&&x.r[0]&&x.r[0][0];if(sid&&STOCK[sid])STOCK[sid].c=COSTES_FACT.p_chicharron}
   if(!(d.CATV>=17)){['manzanilla','p_queso','p_chicharron'].forEach(k=>{if(STOCK[k])STOCK[k].c=COSTES_FACT[k]});
     /* si el chicharrón es un producto que él ya tenía creado, su almacén lleva el coste del albarán */
     const x=MENU.find(m=>/^x/.test(m.id)&&/chicharr/.test(norm(m.nm)));const sid=x&&x.r&&x.r[0]&&x.r[0][0];if(sid&&STOCK[sid]){STOCK[sid].c=COSTES_FACT.p_chicharron;STOCK[sid].cr=1}}

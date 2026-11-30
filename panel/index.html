@@ -193,7 +193,12 @@ function resumenMes(id,mes,F){F=F||fichajes();const c=camDe(id);const sems=[];le
   const extra=sems.reduce((a,s)=>a+s.extra,0),tot=sems.reduce((a,s)=>a+s.min,0);return {sems,extra,tot,eur:r2(extra/60*config().extra)}}
 const dentro=(id,F)=>(F||fichajes()).filter(f=>f.p===id&&!f.out).pop();
 
-async function carga(){if(cargando)return;cargando=true;error='';pinta();
+/* Versión nueva del panel (30 nov 2026: «en la app no me sale»). La app del móvil puede tener el panel abierto días: «Actualizar»
+   solo traía los datos. Ahora, al cargar datos, se mira si el panel publicado ha cambiado y, si es así, se recarga la página. */
+let HUELLA=null;const huellaPanel=async()=>{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text();let h=0;for(let i=0;i<t.length;i++)h=(h*31+t.charCodeAt(i))|0;return h+':'+t.length};
+huellaPanel().then(h=>{HUELLA=h}).catch(()=>{});
+async function miraVersion(){if(!HUELLA||document.querySelector('.sheet'))return;try{const h=await huellaPanel();if(h!==HUELLA){toast('Hay una versión nueva del panel. Cargando…');setTimeout(()=>location.reload(),600)}}catch(e){}}
+async function carga(){if(cargando)return;cargando=true;error='';miraVersion();pinta();
   try{if(esCam()){const r=await api('GET','yo');EST=r.estado;CFG=r.config||{};YO=r.yo;REGS=r.registros||[];AVISOS=r.avisos||[]}
     else{const r=await api('GET','todo');EST=r.estado;CFG=r.config||{};VIVO=r.vivo||null;REGS=r.registros||[];AVISOS=r.avisos||[];const m=r.modo||'blob';if(m!==MODO){MODO=m;relojVivo()}}}catch(e){error=e.message}
   cargando=false;pinta()}

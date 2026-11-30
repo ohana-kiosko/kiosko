@@ -583,49 +583,80 @@ function aDirecto(){activaGraf();const m=$('#masv');if(m)m.onclick=()=>{MASV=!MA
    los recoge. Al pulsar «Enviar por WhatsApp» se apunta en config.enviados y la tablet enseña «Enviado desde el móvil». ---------- */
 const telWa=t=>{let d=String(t||'').replace(/\D/g,'');if(d.startsWith('00'))d=d.slice(2);if(d.length===9&&/^[6789]/.test(d))d='34'+d;return d.length>=10?d:''};
 function telDe(nm){const c=config();if(c.provTel&&c.provTel[nm]!=null)return c.provTel[nm];const p=((VIVO&&VIVO.provs)||[]).find(x=>x.nm===nm);return p?p.tel:''}
-/* Ajustar el pedido desde el panel (dueño, 30 nov 2026: «quiero poder cambiar yo las cantidades desde esta interfaz»).
-   config.pedAjuste[«proveedor|producto»] = {q:'3 cajas' | null (= quitar del pedido), t}. Cambia lo que se ve y el mensaje de WhatsApp;
-   la tablet no se toca. Las líneas repetidas del mismo producto (dos personas apuntaron la misma falta) se juntan en una. */
-const ajK=(pv,nm)=>pv+'|'+String(nm||'').trim().toLowerCase();
-function lineasPed(pv,l){const c=config(),A=c.pedAjuste||{},M=new Map();
-  (l||[]).forEach(r=>{const k=ajK(pv,r.nm);const x=M.get(k);if(x){if(r.who&&!x.whos.includes(r.who))x.whos.push(r.who);if(r.t&&(!x.t||r.t>x.t))x.t=r.t}else M.set(k,Object.assign({},r,{k,whos:r.who?[r.who]:[],q0:r.q}))});
-  return [...M.values()].map(r=>{const a=A[r.k];if(a&&'q' in a){r.aj=true;r.fuera=a.q===null;if(a.q!==null)r.q=a.q}return r})}
-const textoPedido=(pv,l)=>`Hola, pedido del Kiosko Ohana Tres Piedras:\n`+lineasPed(pv,l).filter(r=>!r.fuera).map(r=>`- ${r.q} de ${r.nm}`).join('\n')+`\nGracias.`;
-function ajustaPed(pv,k){const l=lineasPed(pv,(VIVO.pedidos||{})[pv]||[]),r=l.find(x=>x.k===k);if(!r)return;
+/* Ajustar el pedido desde el panel (dueño, 30 nov 2026: «quiero poder cambiar yo las cantidades desde esta interfaz»
+   y «cambiar el proveedor con un desplegable… para tenerlos todos aunados»).
+   · Cantidad: config.pedAjuste[«nm:producto»] = {q:'3 cajas' | null (= no se pide), pv?, t}. Solo cambia lo que se ve y el mensaje.
+     (Las primeras claves, del 30 nov, eran «proveedor|producto»: se siguen leyendo.)
+   · Proveedor: si el producto es del almacén de la tablet (sk), se guarda para siempre en config.provProd[sk] = proveedor y la tablet
+     lo cambia también en su almacén al recoger la configuración. Si es una falta escrita a mano, va en pedAjuste[…].pv.
+   Las líneas repetidas del mismo producto (dos personas apuntaron la misma falta) se juntan en una. */
+const nmK=nm=>'nm:'+String(nm||'').trim().toLowerCase();
+function agrupaPed(){const c=config(),A=c.pedAjuste||{},PP=c.provProd||{},P=(VIVO&&VIVO.pedidos)||{},G={};
+  Object.entries(P).forEach(([pv0,L])=>(L||[]).forEach(r=>{const k=nmK(r.nm),a=A[k]||A[pv0+'|'+String(r.nm||'').trim().toLowerCase()]||null;
+    const pv=(r.k&&PP[r.k])||(a&&a.pv)||pv0,g=(G[pv]=G[pv]||new Map()),x=g.get(k);
+    if(x){if(r.who&&!x.whos.includes(r.who))x.whos.push(r.who);if(r.t&&(!x.t||r.t>x.t))x.t=r.t;if(!x.sk&&r.k)x.sk=r.k;return}
+    const y=Object.assign({},r,{k,sk:r.k||null,pv0,pv,whos:r.who?[r.who]:[],q0:r.q,movido:pv!==pv0});
+    if(a&&'q' in a){y.aj=true;y.fuera=a.q===null;if(a.q!==null)y.q=a.q}g.set(k,y)}));
+  return Object.fromEntries(Object.entries(G).map(([pv,m])=>[pv,[...m.values()]]))}
+const lineasPed=pv=>agrupaPed()[pv]||[];
+const textoPedido=pv=>`Hola, pedido del Kiosko Ohana Tres Piedras:\n`+lineasPed(pv).filter(r=>!r.fuera).map(r=>`- ${r.q} de ${r.nm}`).join('\n')+`\nGracias.`;
+const todosProvs=()=>{const c=config();return [...new Set([...((VIVO&&VIVO.provs)||[]).map(p=>p.nm),...Object.keys(c.provTel||{}),...Object.keys(agrupaPed())])].filter(Boolean).sort((a,b)=>a.localeCompare(b,'es'))};
+/* Cambia el proveedor de una línea (y lo recuerda). Devuelve el texto del aviso. */
+function mueveProv(r,pv){const c=config();c.pedAjuste=c.pedAjuste&&typeof c.pedAjuste==='object'?c.pedAjuste:{};
+  if(r.sk){c.provProd=c.provProd&&typeof c.provProd==='object'?c.provProd:{};if(pv===r.pv0&&!c.provProd[r.sk])return;c.provProd[r.sk]=pv}
+  else{const a=c.pedAjuste[r.k]=c.pedAjuste[r.k]||{};if(pv===r.pv0)delete a.pv;else a.pv=pv;a.t=Date.now();if(Object.keys(a).length===1)delete c.pedAjuste[r.k]}}
+function limpiaAjustes(c){/* se olvidan los ajustes de cantidad de productos que ya no están en la lista de la tablet */
+  const vivos=new Set(Object.entries(VIVO.pedidos||{}).flatMap(([p,L])=>(L||[]).flatMap(x=>[nmK(x.nm),p+'|'+String(x.nm||'').trim().toLowerCase()])));
+  Object.keys(c.pedAjuste||{}).forEach(x=>{if(!vivos.has(x))delete c.pedAjuste[x]})}
+function ajustaPed(pv,k){const r=lineasPed(pv).find(x=>x.k===k);if(!r)return;
   const m=/^(\d+(?:[.,]\d+)?)\s*(.*)$/.exec(String(r.fuera?r.q0:r.q).trim());let n=m?parseFloat(m[1].replace(',','.')):'';const u=m?m[2]:(/haga falta/i.test(r.q)?'':r.q);
+  const PV=todosProvs();if(!PV.includes(r.pv))PV.unshift(r.pv);
   hoja(`<div class="row"><h3>${esc(r.nm)}</h3><button class="btn sm" data-x>Cancelar</button></div>
   <section class="card" style="display:flex;flex-direction:column;gap:12px">
-   <p class="muted" style="margin:0;font-size:13px">${esc(pv)} · Hay: <b>${esc(r.hay)}</b> · La tablet pedía: <b>${esc(r.q0)}</b></p>
+   <p class="muted" style="margin:0;font-size:13px">Hay: <b>${esc(r.hay)}</b> · La tablet pedía: <b>${esc(r.q0)}</b>${r.movido?' a '+esc(r.pv0):''}</p>
+   <label class="f">Proveedor<select class="inp" id="qv">${PV.map(x=>`<option value="${esc(x)}" ${x===r.pv?'selected':''}>${esc(x)}</option>`).join('')}<option value="__nuevo">Otro proveedor…</option></select></label>
    <div class="row" style="align-items:flex-end;flex-wrap:nowrap"><button class="btn" id="qm" aria-label="Uno menos" style="width:52px;font-size:22px">−</button>
     <label class="f" style="flex:0 0 96px">Cantidad<input class="inp" id="qn" type="number" inputmode="decimal" min="0" step="1" value="${n}" style="text-align:center;font-size:20px;font-weight:700"></label>
     <button class="btn" id="qp" aria-label="Uno más" style="width:52px;font-size:22px">+</button>
     <label class="f" style="flex:1 1 auto">Unidad<input class="inp" id="qu" maxlength="40" value="${esc(u)}" placeholder="cajas, packs, barriles…"></label></div>
    <label class="f">O escríbelo tal cual saldrá en el mensaje<input class="inp" id="qt" maxlength="80" placeholder="Ej.: 3 cajas de 24"></label>
    <button class="btn pri" id="qok">Guardar</button>
-   <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn" id="qf">Quitar del pedido</button><button class="btn" id="qr" ${r.aj?'':'disabled'}>Volver a lo de la tablet</button></div>
-   <p class="muted" style="font-size:12.5px;margin:0">Cambia lo que se pide y el mensaje de WhatsApp. No toca el almacén de la tablet.</p></section>`,(o,cierra)=>{
+   <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn" id="qf">Quitar del pedido</button><button class="btn" id="qr" ${r.aj?'':'disabled'}>Cantidad de la tablet</button></div>
+   <p class="muted" style="font-size:12.5px;margin:0">La cantidad solo cambia este pedido y el mensaje. El proveedor se queda guardado${r.sk?' y la tablet también lo cambia en su almacén':''}.</p></section>`,(o,cierra)=>{
     const qn=o.querySelector('#qn'),paso=d=>{const v=Math.max(0,(parseFloat(qn.value)||0)+d);qn.value=v;o.querySelector('#qt').value=''};
     o.querySelector('#qm').onclick=()=>paso(-1);o.querySelector('#qp').onclick=()=>paso(1);
-    const guarda=q=>{const c=config();c.pedAjuste=c.pedAjuste&&typeof c.pedAjuste==='object'?c.pedAjuste:{};
-      /* se olvidan los ajustes de productos que ya no están en la lista de la tablet */
-      const vivos=new Set(Object.entries(VIVO.pedidos||{}).flatMap(([p,L])=>(L||[]).map(x=>ajK(p,x.nm))));Object.keys(c.pedAjuste).forEach(x=>{if(!vivos.has(x))delete c.pedAjuste[x]});
-      if(q===undefined)delete c.pedAjuste[k];else c.pedAjuste[k]={q,t:Date.now()};guardaCfg(q===undefined?'Vuelve a lo de la tablet.':q===null?'Quitado del pedido.':'Cambiado: '+q);cierra();pinta()};
-    o.querySelector('#qok').onclick=()=>{const t=o.querySelector('#qt').value.trim();if(t){guarda(t);return}const v=parseFloat(qn.value);if(isNaN(v)){qn.focus();toast('Pon la cantidad.');return}
-      if(v===0){guarda(null);return}guarda((String(v).replace('.',','))+(o.querySelector('#qu').value.trim()?' '+o.querySelector('#qu').value.trim():''))};
+    o.querySelector('#qv').onchange=e=>{if(e.target.value!=='__nuevo')return;const nv=(prompt('Nombre del proveedor nuevo')||'').trim();if(!nv){e.target.value=r.pv;return}
+      const op=document.createElement('option');op.value=nv;op.textContent=nv;e.target.insertBefore(op,e.target.lastChild);e.target.value=nv};
+    const guarda=q=>{const c=config();c.pedAjuste=c.pedAjuste&&typeof c.pedAjuste==='object'?c.pedAjuste:{};limpiaAjustes(c);
+      delete c.pedAjuste[r.pv0+'|'+String(r.nm||'').trim().toLowerCase()];
+      const pvN=o.querySelector('#qv').value,cambiaPv=pvN&&pvN!=='__nuevo'&&pvN!==r.pv;
+      const a=c.pedAjuste[k]||{};if(q===undefined)delete a.q;else a.q=q;a.t=Date.now();if('q' in a||'pv' in a)c.pedAjuste[k]=a;else delete c.pedAjuste[k];
+      if(cambiaPv){mueveProv(r,pvN);if(!(c.provTel&&c.provTel[pvN])&&!((VIVO.provs||[]).some(x=>x.nm===pvN))){c.provTel=c.provTel||{};c.provTel[pvN]=''}}
+      guardaCfg((cambiaPv?'Ahora se pide a '+pvN+'. ':'')+(q===undefined?'Cantidad de la tablet.':q===null?'Quitado del pedido.':q===false?'':'Cantidad: '+q));cierra();pinta()};
+    o.querySelector('#qok').onclick=()=>{const t=o.querySelector('#qt').value.trim();if(t){guarda(t);return}const v=parseFloat(qn.value);
+      if(isNaN(v)){if(r.aj)guarda(r.q);else{const c=config();const a=c.pedAjuste&&c.pedAjuste[k];guarda(a&&'q' in a?a.q:undefined)}return}
+      if(v===0){guarda(null);return}const nuevo=(String(v).replace('.',','))+(o.querySelector('#qu').value.trim()?' '+o.querySelector('#qu').value.trim():'');
+      guarda(!r.aj&&nuevo.trim()===String(r.q0).trim()?undefined:nuevo)};
     o.querySelector('#qf').onclick=()=>guarda(null);o.querySelector('#qr').onclick=()=>guarda(undefined)})}
+/* Mover de golpe todo lo de un proveedor a otro (para juntar en un solo pedido). */
+function mueveTodo(de){const PV=todosProvs().filter(x=>x!==de);
+  hoja(`<div class="row"><h3>Pasar todo lo de ${esc(de)}</h3><button class="btn sm" data-x>Cancelar</button></div>
+  <section class="card" style="display:flex;flex-direction:column;gap:12px"><label class="f">A este proveedor<select class="inp" id="mv">${PV.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select></label>
+   <button class="btn pri" id="mvok">Pasar</button><p class="muted" style="font-size:12.5px;margin:0">Cada producto se queda guardado con su proveedor nuevo; los del almacén también cambian en la tablet.</p></section>`,(o,cierra)=>{
+    o.querySelector('#mvok').onclick=()=>{const pv=o.querySelector('#mv').value;if(!pv)return;const L=lineasPed(de);L.forEach(r=>mueveProv(r,pv));guardaCfg(L.length+(L.length===1?' producto pasado':' productos pasados')+' a '+pv+'.');cierra();pinta()}})}
 function vPedidos(){
   if(!VIVO)return `<div class="note">La lista de lo que hay que pedir llega desde la tablet. Cierra y vuelve a abrir la app del kiosko en la tablet para que cargue la versión nueva.</div>`;
-  const P=VIVO.pedidos||{},c=config();const pvs=Object.keys(P).filter(k=>P[k].length);
+  const c=config(),G=agrupaPed();const pvs=Object.keys(G).filter(k=>G[k].length).sort((a,b)=>a.localeCompare(b,'es'));
   const todos=[...new Set([...(VIVO.provs||[]).map(p=>p.nm),...Object.keys(c.provTel||{})])];
   let h=`<p class="muted" style="margin:0;font-size:13px"><span class="dot ${viejo()?'off':''}"></span>Lista de la tablet <b id="vh">${haceS(VIVO.recibido||VIVO.t)}</b>. Entra solo lo que baja del mínimo y lo que apuntan los camareros con «Apuntar falta».</p>`;
-  h+=pvs.length?pvs.map(pv=>{const l=lineasPed(pv,P[pv]),tel=telWa(telDe(pv)),e=c.enviados&&c.enviados[pv];const txt=textoPedido(pv,P[pv]);
+  h+=pvs.length?pvs.map(pv=>{const l=G[pv],tel=telWa(telDe(pv)),e=c.enviados&&c.enviados[pv];const txt=textoPedido(pv);
     return `<section class="card"><div class="row"><h2 style="margin:0">${esc(pv)}</h2><span class="pill p-mute">${l.filter(r=>!r.fuera).length} ${l.filter(r=>!r.fuera).length===1?'cosa':'cosas'}</span><span class="sp"></span>${e&&Date.now()-e.t<4*864e5?`<span class="pill p-ok">Enviado ${e.t>new Date().setHours(0,0,0,0)?'hoy':diaCorto(ymd(e.t))} a las ${hhmm(e.t)}</span>`:''}</div>
-     <table style="margin-top:8px"><thead><tr><th>Producto</th><th class="r">Hay</th><th class="r">Pedir</th></tr></thead><tbody>${l.map(r=>`<tr${r.fuera?' style="opacity:.55"':''}><td><b${r.fuera?' style="text-decoration:line-through"':''}>${esc(r.nm)}</b>${r.whos.length?`<div class="muted" style="font-size:12.5px">${r.whos.length>1?'Lo apuntaron '+r.whos.map(esc).join(' y '):'Lo apuntó '+esc(r.whos[0])}${r.t?' a las '+hhmm(r.t):''}</div>`:''}</td><td class="r">${esc(r.hay)}</td>
+     <table style="margin-top:8px"><thead><tr><th>Producto</th><th class="r">Hay</th><th class="r">Pedir</th></tr></thead><tbody>${l.map(r=>`<tr${r.fuera?' style="opacity:.55"':''}><td><b${r.fuera?' style="text-decoration:line-through"':''}>${esc(r.nm)}</b>${r.whos.length?`<div class="muted" style="font-size:12.5px">${r.whos.length>1?'Lo apuntaron '+r.whos.map(esc).join(' y '):'Lo apuntó '+esc(r.whos[0])}${r.t?' a las '+hhmm(r.t):''}</div>`:''}${r.movido?`<div class="muted" style="font-size:12px">antes en ${esc(r.pv0)}</div>`:''}</td><td class="r">${esc(r.hay)}</td>
        <td class="r"><button class="btn sm" data-aj="${esc(r.k)}" data-pv="${esc(pv)}" style="min-width:92px;justify-content:flex-end;text-align:right;white-space:normal;font-weight:700;${r.aj?'border-color:var(--accent);':''}" aria-label="Cambiar la cantidad de ${esc(r.nm)}">${r.fuera?'No se pide':esc(r.q)} ✎</button>${r.aj?`<div class="muted" style="font-size:11.5px;margin-top:2px">tablet: ${esc(r.q0)}</div>`:''}</td></tr>`).join('')}</tbody></table>
-     <p class="muted" style="font-size:12.5px;margin:6px 0 0">Toca la cantidad para cambiarla o quitar el producto de este pedido.</p>
+     <p class="muted" style="font-size:12.5px;margin:6px 0 0">Toca la cantidad para cambiarla, cambiar el proveedor o quitar el producto de este pedido.</p>
      <details style="margin-top:8px"><summary class="muted" style="font-size:13px;cursor:pointer">Ver el mensaje</summary><pre class="msg">${esc(txt)}</pre></details>
      <div class="row" style="margin-top:10px">${tel?`<a class="btn pri wa" href="https://wa.me/${tel}?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener" data-env="${esc(pv)}">Enviar por WhatsApp</a>`:`<button class="btn pri" data-tel="${esc(pv)}">Poner su WhatsApp</button>`}
-     <button class="btn sm" data-tel="${esc(pv)}">${tel?'Cambiar teléfono':'Teléfono'}</button><button class="btn sm" data-cp="${esc(pv)}">Copiar</button></div>
+     <button class="btn sm" data-tel="${esc(pv)}">${tel?'Cambiar teléfono':'Teléfono'}</button><button class="btn sm" data-cp="${esc(pv)}">Copiar</button><button class="btn sm" data-mt="${esc(pv)}">Pasar todo a…</button></div>
      ${tel?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">Se abre WhatsApp con el pedido escrito para ${esc(telDe(pv))}. Solo falta darle a enviar.</p>`:''}</section>`}).join('')
    :`<section class="card"><p style="margin:0"><b>No hay nada por pedir.</b></p><p class="muted" style="margin:4px 0 0;font-size:13px">Cuando algo baje del mínimo o un camarero apunte una falta, sale aquí.</p></section>`;
   h+=`<section class="card"><h2>Teléfonos de los proveedores</h2><div class="list">${todos.map(nm=>{const t=telDe(nm);return `<button class="it" data-tel="${esc(nm)}"><div class="sp"><div class="t">${esc(nm)}</div><div class="s">${t?esc(t):'Sin WhatsApp'}</div></div><span class="pill ${t&&telWa(t)?'p-ok':'p-warn'}">${t&&telWa(t)?'WhatsApp':'Poner'}</span></button>`}).join('')||'<p class="muted" style="margin:0">La tablet aún no ha mandado proveedores.</p>'}</div>
@@ -636,7 +667,8 @@ function aPedidos(){
   $$('[data-tel]').forEach(b=>b.onclick=()=>editaTel(b.dataset.tel));
   const nv=$('#pvnuevo');if(nv)nv.onclick=()=>editaTel(null);
   $$('[data-env]').forEach(a=>a.addEventListener('click',()=>{const c=config();c.enviados=c.enviados&&typeof c.enviados==='object'?c.enviados:{};c.enviados[a.dataset.env]={t:Date.now()};guardaCfg('Apuntado como enviado.')}));
-  $$('[data-cp]').forEach(b=>b.onclick=()=>{const pv=b.dataset.cp,txt=textoPedido(pv,(VIVO.pedidos||{})[pv]||[]);(navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>toast('Pedido copiado.'),()=>toast('No se pudo copiar; abre «Ver el mensaje».'))})}
+  $$('[data-mt]').forEach(b=>b.onclick=()=>mueveTodo(b.dataset.mt));
+  $$('[data-cp]').forEach(b=>b.onclick=()=>{const pv=b.dataset.cp,txt=textoPedido(pv);(navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>toast('Pedido copiado.'),()=>toast('No se pudo copiar; abre «Ver el mensaje».'))})}
 function editaTel(nm){const c=config();hoja(`<div class="row"><h3>${nm?esc(nm):'Nuevo proveedor'}</h3><button class="btn sm" data-x>Cancelar</button></div>
   <section class="card" style="display:flex;flex-direction:column;gap:12px">${nm?'':'<label class="f">Nombre<input class="inp" id="tn" maxlength="40"></label>'}
   <label class="f">Móvil de WhatsApp para los pedidos<input class="inp" id="tt" type="tel" inputmode="tel" placeholder="600 000 000" value="${nm?esc(telDe(nm)):''}"></label>

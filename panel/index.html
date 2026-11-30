@@ -91,6 +91,8 @@ td.r,th.r{text-align:right}
 
 .tabs button[aria-current="page"]{color:var(--accent);font-weight:600}
 label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted);flex:1 1 140px}
+/* En las tarjetas en columna, los campos no se estiran a lo alto (flex-basis 140px era para filas). */
+[style*="flex-direction:column"]>label.f{flex:none}
 .inp{border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;background:#fff;font-size:16px;color:var(--ink);width:100%}
 .sheet{position:fixed;inset:0;z-index:20;background:rgba(26,23,20,.45);display:flex;align-items:flex-end;justify-content:center}
 .sheet>div{background:var(--bg);width:100%;max-width:720px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px 16px calc(20px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:12px}
@@ -144,6 +146,14 @@ const mesMas=(m,n)=>{const x=new Date(m+'-15T12:00:00');x.setMonth(x.getMonth()+
 const semTxt=l=>{const a=new Date(l+'T12:00:00'),b=new Date(masDias(l,6)+'T12:00:00');return a.getDate()+(a.getMonth()!==b.getMonth()?' '+a.toLocaleDateString('es-ES',{month:'short'}):'')+' – '+b.getDate()+' '+b.toLocaleDateString('es-ES',{month:'short'})};
 const hace=t=>{if(!t)return 'nunca';const m=Math.round((Date.now()-t)/60000);if(m<1)return 'ahora mismo';if(m<60)return 'hace '+m+' min';const h=Math.round(m/60);if(h<24)return 'hace '+h+' h';return 'el '+new Date(t).toLocaleDateString('es-ES',{day:'numeric',month:'short'})+' a las '+hhmm(t)};
 
+/* Espacio del camarero (fase 4, 30 nov 2026): el mismo panel, entrando con su nombre y la clave del móvil que le pone Dirección.
+   Solo recibe sus datos (GET ?a=yo) y ve una pantalla: horario previsto, horas trabajadas y horas extra, cada cosa aparte,
+   y un formulario para apuntar horas trabajadas o extra. Dirección las revisa en Camareros. */
+let REGS=[], YO=null, SEMY=lunesDe(ymd(Date.now())), MESY=ymd(Date.now()).slice(0,7), LOGM=/camarero/.test(location.search)?'cam':(lsG('ohp-logm')||'dueno');
+const esCam=()=>!!(TOK&&TOK.startsWith('cam_'));
+const minHM=(d,h)=>{const a=d.split(':').map(Number),b=h.split(':').map(Number);let m=(b[0]*60+b[1])-(a[0]*60+a[1]);if(m<=0)m+=1440;return m};
+const ST_REG={pend:['p-warn','Sin revisar'],ok:['p-ok','Revisado'],no:['p-bad','Rechazado']};
+const regTxt=r=>`${diaCorto(r.f)} · ${r.d}–${r.h} · ${hTxt(minHM(r.d,r.h))}`;
 let TOK=lsG(TK), EST=null, CFG=null, TAB=lsG('ohp-tab')||'directo', MES=ymd(Date.now()).slice(0,7), SEM=lunesDe(ymd(Date.now())), cargando=false, error='';
 
 async function api(metodo,a,cuerpo){
@@ -184,10 +194,11 @@ function resumenMes(id,mes,F){F=F||fichajes();const c=camDe(id);const sems=[];le
 const dentro=(id,F)=>(F||fichajes()).filter(f=>f.p===id&&!f.out).pop();
 
 async function carga(){if(cargando)return;cargando=true;error='';pinta();
-  try{const r=await api('GET','todo');EST=r.estado;CFG=r.config||{};VIVO=r.vivo||null;const m=r.modo||'blob';if(m!==MODO){MODO=m;relojVivo()}}catch(e){error=e.message}
+  try{if(esCam()){const r=await api('GET','yo');EST=r.estado;CFG=r.config||{};YO=r.yo;REGS=r.registros||[]}
+    else{const r=await api('GET','todo');EST=r.estado;CFG=r.config||{};VIVO=r.vivo||null;REGS=r.registros||[];const m=r.modo||'blob';if(m!==MODO){MODO=m;relojVivo()}}}catch(e){error=e.message}
   cargando=false;pinta()}
 async function guardaCfg(msg){const c=config();const copia=Object.assign({},c);delete copia.sinGuardar;
-  try{const r=await api('POST','config',{config:copia});c.t=r.t;delete c.sinGuardar;toast(msg||'Guardado. La tablet lo recoge en unos minutos.')}catch(e){toast('No se pudo guardar: '+e.message)}pinta()}
+  try{const r=await api('POST','config',{config:copia});c.t=r.t;delete c.sinGuardar;if(Array.isArray(r.camareros))c.camareros=r.camareros;toast(msg||'Guardado. La tablet lo recoge en unos minutos.')}catch(e){toast('No se pudo guardar: '+e.message)}pinta()}
 
 /* ---------- Pantallas ---------- */
 const ICO={directo:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>',
@@ -201,9 +212,17 @@ const VISTAS={directo:[()=>vDirecto(),()=>aDirecto()],balance:[()=>vBalance(),()
 if(!NOMBRES[TAB])TAB='directo';
 function pinta(){
   const app=$('#app');
-  if(!TOK){app.innerHTML=`<div class="login"><form class="card" id="lf"><h1 style="font-size:22px">Panel del kiosko</h1><p class="muted" style="margin:0">Cajas y horas de los camareros. Entra con la clave larga del TPV (la que pusiste en Vercel como TPV_CLAVE).</p>
-    <label class="f">Clave del TPV<input class="inp" id="lc" type="password" autocomplete="current-password" required></label><button class="btn pri" id="lb">Entrar</button><div id="lm" role="alert"></div></form></div>`;
-    $('#lf').onsubmit=async e=>{e.preventDefault();$('#lb').disabled=true;$('#lm').innerHTML='';try{const r=await api('POST','entrar',{clave:$('#lc').value,quien:'dueno'});TOK=r.tok;lsP(TK,TOK);carga()}catch(er){$('#lm').innerHTML='<div class="err">'+esc(er.message)+'</div>';$('#lb').disabled=false}};return}
+  if(!TOK){const cam=LOGM==='cam';app.innerHTML=`<div class="login"><form class="card" id="lf"><h1 style="font-size:22px">Kiosko Ohana</h1>
+    <div class="seg" role="tablist" style="display:flex;gap:6px"><button type="button" class="btn sm ${cam?'':'pri'}" data-lm="dueno" style="flex:1">Dirección</button><button type="button" class="btn sm ${cam?'pri':''}" data-lm="cam" style="flex:1">Soy camarero</button></div>
+    ${cam?`<p class="muted" style="margin:0">Tu horario, tus horas trabajadas y tus horas extra. Entra con tu nombre y la clave del móvil que te ha dado Dirección.</p>
+    <label class="f">Tu nombre<input class="inp" id="ln" autocomplete="username" required></label><label class="f">Clave del móvil<input class="inp" id="lc" type="password" inputmode="numeric" autocomplete="current-password" required></label>`
+    :`<p class="muted" style="margin:0">Cajas y horas de los camareros. Entra con la clave larga del TPV (la que pusiste en Vercel como TPV_CLAVE).</p>
+    <label class="f">Clave del TPV<input class="inp" id="lc" type="password" autocomplete="current-password" required></label>`}<button class="btn pri" id="lb">Entrar</button><div id="lm" role="alert"></div></form></div>`;
+    $$('[data-lm]').forEach(b=>b.onclick=()=>{LOGM=b.dataset.lm;lsP('ohp-logm',LOGM);pinta()});
+    $('#lf').onsubmit=async e=>{e.preventDefault();$('#lb').disabled=true;$('#lm').innerHTML='';try{const r=cam?await api('POST','entrarCam',{nombre:$('#ln').value,clave:$('#lc').value}):await api('POST','entrar',{clave:$('#lc').value,quien:'dueno'});TOK=r.tok;lsP(TK,TOK);carga()}catch(er){$('#lm').innerHTML='<div class="err">'+esc(er.message)+'</div>';$('#lb').disabled=false}};return}
+  if(esCam()){app.innerHTML=`<header class="top"><h1>Mi espacio${YO?' · '+esc(YO.nm):''}<small>${cargando?'Cargando…':'Kiosko Ohana'}</small></h1><button class="ib" id="rf">${cargando?'…':'Actualizar'}</button><button class="ib" id="salir">Salir</button></header>
+    <main id="m">${error?`<div class="err">${esc(error)}</div>`:''}${YO?vYo():''}</main>`;
+    $('#rf').onclick=carga;$('#salir').onclick=()=>{TOK=null;lsP(TK,null);YO=null;EST=null;CFG=null;REGS=[];LOGM='cam';pinta()};if(YO)aYo();return}
   const ult=Math.max((VIVO&&(VIVO.recibido||VIVO.t))||0,(EST&&(EST.recibido||EST.t))||0);const sub=ult?'La tablet mandó datos '+hace(ult):(cargando?'Cargando…':'La tablet aún no ha mandado datos');
   app.innerHTML=`<header class="top"><h1>Kiosko · ${NOMBRES[TAB]}<small>${esc(sub)}</small></h1><button class="ib" id="rf" aria-label="Actualizar">${cargando?'…':'Actualizar'}</button></header>
   <main id="m">${error?`<div class="err">${esc(error)}</div>`:''}${!EST&&!cargando?`<div class="note">La tablet todavía no está conectada con este panel. En la tablet: menú «Equipo y sueldos» › «Conectar con el panel del móvil» y escribe la misma clave del TPV.</div>`:''}${VISTAS[TAB][0]()}</main>
@@ -212,6 +231,72 @@ function pinta(){
   $$('[data-tab]').forEach(b=>b.onclick=()=>{TAB=b.dataset.tab;lsP('ohp-tab',TAB);pinta();scrollTo(0,0);if(['directo','pedidos'].includes(TAB))leeVivo()});
   VISTAS[TAB][1]();
 }
+
+/* ---------- Mi espacio (camarero) ---------- */
+function vYo(){const id=YO.id,F=fichajes(),hoy=ymd(Date.now()),hoyL=lunesDe(hoy),c=config();
+  const H=(c.horario||[]).filter(h=>h.p===id).sort((a,b)=>(a.f+a.d)<(b.f+b.d)?-1:1);
+  const prox=H.filter(h=>h.f>=hoy).slice(0,21),semH=H.filter(h=>h.f>=hoyL&&h.f<=masDias(hoyL,6));
+  const finS=masDias(SEMY,6),fs=F.filter(f=>f.p===id&&ymd(f.in)>=SEMY&&ymd(f.in)<=finS),mS=semana(id,SEMY,F),oS=ordDe(camDe(id),SEMY)*60;
+  const rT=REGS.filter(r=>r.tipo==='trabajo'&&r.f>=SEMY&&r.f<=finS).sort((a,b)=>a.f<b.f?-1:1);
+  const rm=resumenMes(id,MESY,F),rE=REGS.filter(r=>r.tipo==='extra'&&r.f.slice(0,7)===MESY).sort((a,b)=>a.f<b.f?-1:1);
+  const sumE=st=>rE.filter(r=>r.st===st).reduce((a,r)=>a+minHM(r.d,r.h),0);
+  const regLi=r=>`<div class="it" style="cursor:default"><div class="sp"><div class="t">${regTxt(r)}</div>${r.nota?`<div class="s">${esc(r.nota)}</div>`:''}</div><span class="pill ${ST_REG[r.st][0]}">${ST_REG[r.st][1]}</span>${r.st==='pend'?`<button class="btn sm" data-rb="${esc(r.id)}" aria-label="Quitar">Quitar</button>`:''}</div>`;
+  return `<section class="card"><h2>Horario previsto</h2>
+    <p class="muted" style="font-size:13px;margin:4px 0 6px">Lo que te ha puesto Dirección. Esta semana: <b>${hTxt(semH.reduce((a,h)=>a+minHM(h.d,h.h),0))}</b> previstas.</p>
+    <div class="list">${prox.map(h=>`<div class="it" style="cursor:default"><div class="sp"><div class="t">${diaTxt(h.f)}</div>${h.nota?`<div class="s">${esc(h.nota)}</div>`:''}</div><div class="n"><b>${h.d}–${h.h}</b><div class="s" style="text-align:right">${hTxt(minHM(h.d,h.h))}</div></div></div>`).join('')||'<p class="muted" style="margin:0">Todavía no tienes turnos previstos.</p>'}</div></section>
+  <section class="card"><h2>Horas trabajadas</h2><div class="nav" style="margin-top:6px"><button class="btn sm" id="ysp" aria-label="Semana anterior">‹</button><b>Semana ${semTxt(SEMY)}</b><button class="btn sm" id="ysn" aria-label="Semana siguiente" ${SEMY>=hoyL?'disabled':''}>›</button></div>
+    <div class="kpis" style="margin-top:10px"><div class="kpi"><div class="l">Fichadas en la tablet</div><div class="v">${hTxt(mS)}</div></div><div class="kpi"><div class="l">Tus ordinarias</div><div class="v">${hTxt(oS)}</div></div></div>
+    <div class="list" style="margin-top:6px">${fs.map(f=>`<div class="it" style="cursor:default"><div class="sp"><div class="t">${diaCorto(ymd(f.in))}</div><div class="s">${hhmm(f.in)} – ${f.out?hhmm(f.out):'sin salida'}${f.corr?' · corregido por Dirección':''}</div></div><div class="n">${f.out?hTxt(minDe(f)):'<span class="pill p-ok">dentro</span>'}</div></div>`).join('')||'<p class="muted" style="margin:6px 0 0">Sin fichajes esta semana.</p>'}</div>
+    <h3 style="font-size:15px;margin:14px 0 2px">Horario trabajado que has apuntado</h3>
+    <div class="list">${rT.map(regLi).join('')||'<p class="muted" style="margin:4px 0 0;font-size:13px">Nada apuntado esta semana. Apunta aquí si se te olvidó fichar o trabajaste fuera de la tablet.</p>'}</div></section>
+  <section class="card"><h2>Horas extra</h2><div class="nav" style="margin-top:6px"><button class="btn sm" id="ymp" aria-label="Mes anterior">‹</button><b>${mesTxt(MESY)}</b><button class="btn sm" id="ymn" aria-label="Mes siguiente" ${MESY>=hoy.slice(0,7)?'disabled':''}>›</button></div>
+    <div class="kpis" style="margin-top:10px"><div class="kpi"><div class="l">Extra según fichajes</div><div class="v">${hTxt(rm.extra)}</div></div><div class="kpi"><div class="l">Extra que has apuntado</div><div class="v">${hTxt(sumE('ok')+sumE('pend'))}</div></div></div>
+    <table style="margin-top:10px"><thead><tr><th>Semana</th><th class="r">Trabajadas</th><th class="r">Ordinarias</th><th class="r">Extra</th></tr></thead><tbody>${rm.sems.map(x=>`<tr><td>${semTxt(x.lunes)}${x.cerrada?'':' <span class="pill p-mute">en curso</span>'}</td><td class="r">${hTxt(x.min)}</td><td class="r">${hTxt(x.ord)}</td><td class="r">${x.extra?'<b>'+hTxt(x.extra)+'</b>':'—'}</td></tr>`).join('')||'<tr><td colspan="4" class="muted">—</td></tr>'}</tbody></table>
+    <h3 style="font-size:15px;margin:14px 0 2px">Horas extra que has apuntado</h3>
+    <div class="list">${rE.map(regLi).join('')||'<p class="muted" style="margin:4px 0 0;font-size:13px">Ninguna este mes.</p>'}</div>
+    ${sumE('ok')?`<p class="muted" style="font-size:13px;margin:8px 0 0">Revisadas por Dirección: <b>${hTxt(sumE('ok'))}</b>${sumE('pend')?' · sin revisar: '+hTxt(sumE('pend')):''}.</p>`:''}</section>
+  <section class="card" id="yap" style="display:flex;flex-direction:column;gap:10px"><h2 style="margin:0">Apuntar horas</h2>
+    <div class="seg" style="display:flex;gap:6px"><button class="btn sm ${YTIPO==='trabajo'?'pri':''}" data-yt="trabajo" style="flex:1">Horario trabajado</button><button class="btn sm ${YTIPO==='extra'?'pri':''}" data-yt="extra" style="flex:1">Horas extra</button></div>
+    <label class="f">Día<input class="inp" id="yf" type="date" value="${hoy}" max="${masDias(hoy,1)}"></label>
+    <div class="row"><label class="f">Desde<input class="inp" id="yd" type="time" required></label><label class="f">Hasta<input class="inp" id="yh" type="time" required></label></div>
+    <label class="f">Nota (opcional)<input class="inp" id="yn" maxlength="300" placeholder="${YTIPO==='extra'?'Ej.: me quedé a recoger la terraza':'Ej.: se me olvidó fichar la entrada'}"></label>
+    <button class="btn pri" id="yok">Apuntar</button><div id="ym" role="status"></div>
+    <p class="muted" style="font-size:12.5px;margin:0">Dirección lo revisa. Mientras no lo revise, lo puedes quitar.</p></section>`}
+let YTIPO='trabajo';
+function aYo(){
+  $('#ysp').onclick=()=>{SEMY=masDias(SEMY,-7);pinta()};$('#ysn').onclick=()=>{SEMY=masDias(SEMY,7);pinta()};
+  $('#ymp').onclick=()=>{MESY=mesMas(MESY,-1);pinta()};$('#ymn').onclick=()=>{MESY=mesMas(MESY,1);pinta()};
+  $$('[data-yt]').forEach(b=>b.onclick=()=>{YTIPO=b.dataset.yt;pinta();$('#yap').scrollIntoView({block:'start'})});
+  $$('[data-rb]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('POST','borraRegistro',{rid:b.dataset.rb});REGS=REGS.filter(r=>r.id!==b.dataset.rb);toast('Quitado.');pinta()}catch(e){toast(e.message);b.disabled=false}});
+  $('#yok').onclick=async()=>{const f=$('#yf').value,d=$('#yd').value,h=$('#yh').value;if(!f||!d||!h){$('#ym').innerHTML='<div class="err">Pon el día y las horas de inicio y fin.</div>';return}
+    $('#yok').disabled=true;try{const r=await api('POST','registro',{tipo:YTIPO,f,d,h,nota:$('#yn').value});REGS.push(r.registro);toast('Apuntado. Dirección lo verá en su panel.');
+      if(YTIPO==='trabajo'){SEMY=lunesDe(f)}else MESY=f.slice(0,7);pinta()}catch(e){$('#ym').innerHTML='<div class="err">'+esc(e.message)+'</div>';$('#yok').disabled=false}}}
+
+/* ---------- Dirección: horario previsto y registros de los camareros ---------- */
+const regsPend=()=>REGS.filter(r=>r.st==='pend').sort((a,b)=>a.t-b.t);
+async function revisaReg(rid,st){try{const r=await api('POST','revisaRegistro',{rid,st});const i=REGS.findIndex(x=>x.id===rid);if(i>=0)REGS[i]=r.registro;toast(st==='ok'?'Revisado.':st==='no'?'Rechazado.':'Hecho.')}catch(e){toast(e.message)}pinta()}
+function vRegsPend(){const L=regsPend();return L.length?`<section class="card" style="border-color:#D9A441"><h2>Apuntado desde el móvil (${L.length})</h2><div class="list">${L.map(r=>`<div class="it" style="cursor:default;flex-wrap:wrap"><div class="sp"><div class="t">${esc(nombre(r.p))} · ${r.tipo==='extra'?'horas extra':'horario trabajado'}</div><div class="s">${regTxt(r)}${r.nota?' · «'+esc(r.nota)+'»':''}</div></div>
+   <div style="display:flex;gap:6px"><button class="btn sm pri" data-rv="${esc(r.id)}" data-st="ok">Revisado</button><button class="btn sm" data-rv="${esc(r.id)}" data-st="no">Rechazar</button></div></div>`).join('')}</div>
+   <p class="muted" style="font-size:12.5px;margin:8px 0 0">Es lo que apunta cada camarero en su espacio. No cambia los fichajes: si falta un fichaje, añádelo en su ficha.</p></section>`:''}
+function editaHorario(id){const c=config();c.horario=Array.isArray(c.horario)?c.horario:[];const hoy=ymd(Date.now());
+  const draw=o=>{const H=c.horario.filter(h=>h.p===id&&h.f>=masDias(hoy,-7)).sort((a,b)=>(a.f+a.d)<(b.f+b.d)?-1:1);const R=REGS.filter(r=>r.p===id).sort((a,b)=>b.t-a.t).slice(0,30);
+    o.firstChild.innerHTML=`<div class="row"><h3>Horario de ${esc(nombre(id))}</h3><button class="btn sm" data-x>Cerrar</button></div>
+    <section class="card" style="display:flex;flex-direction:column;gap:10px"><h2 style="margin:0">Añadir turnos</h2>
+     <div class="row"><label class="f">Del día<input class="inp" id="hf1" type="date" value="${hoy}"></label><label class="f">Al día<input class="inp" id="hf2" type="date" value="${hoy}"></label></div>
+     <div class="row"><label class="f">Desde<input class="inp" id="hd" type="time"></label><label class="f">Hasta<input class="inp" id="hh" type="time"></label></div>
+     <label class="f">Nota (opcional)<input class="inp" id="hn" maxlength="120" placeholder="Ej.: abre ella; si hay gente, hasta el cierre"></label>
+     <button class="btn pri" id="hok">Añadir</button><p class="muted" style="font-size:12.5px;margin:0">Pone el mismo turno cada día entre esas dos fechas. Si ya tenía turno ese día, se cambia.</p></section>
+    <section class="card"><h2>Turnos previstos</h2><div class="list">${H.map(h=>`<div class="it" style="cursor:default"><div class="sp"><div class="t">${diaTxt(h.f)}${h.f<hoy?' <span class="pill p-mute">pasado</span>':''}</div><div class="s">${h.d}–${h.h} · ${hTxt(minHM(h.d,h.h))}${h.nota?' · '+esc(h.nota):''}</div></div><button class="btn sm" data-hb="${esc(h.id)}">Quitar</button></div>`).join('')||'<p class="muted" style="margin:0">Sin turnos.</p>'}</div></section>
+    <section class="card"><h2>Lo que ha apuntado en su móvil</h2><div class="list">${R.map(r=>`<div class="it" style="cursor:default;flex-wrap:wrap"><div class="sp"><div class="t">${r.tipo==='extra'?'Horas extra':'Horario trabajado'} · ${regTxt(r)}</div>${r.nota?`<div class="s">${esc(r.nota)}</div>`:''}</div><span class="pill ${ST_REG[r.st][0]}">${ST_REG[r.st][1]}</span>
+      ${r.st==='pend'?`<button class="btn sm pri" data-rv="${esc(r.id)}" data-st="ok">Revisado</button><button class="btn sm" data-rv="${esc(r.id)}" data-st="no">Rechazar</button>`:`<button class="btn sm" data-rv="${esc(r.id)}" data-st="pend">Deshacer</button>`}</div>`).join('')||'<p class="muted" style="margin:0">Nada todavía.</p>'}</div></section>`;
+    o.querySelector('[data-x]').onclick=()=>o.remove();
+    o.querySelectorAll('[data-hb]').forEach(b=>b.onclick=()=>{c.horario=c.horario.filter(h=>h.id!==b.dataset.hb);guardaCfg('Turno quitado.');draw(o)});
+    o.querySelectorAll('[data-rv]').forEach(b=>b.onclick=async()=>{await revisaReg(b.dataset.rv,b.dataset.st);draw(o)});
+    o.querySelector('#hok').onclick=()=>{const f1=o.querySelector('#hf1').value,f2=o.querySelector('#hf2').value||f1,d=o.querySelector('#hd').value,h=o.querySelector('#hh').value,nota=o.querySelector('#hn').value.trim();
+      if(!f1||!d||!h||d===h){toast('Pon el día y las horas de inicio y fin.');return}if(f2<f1){toast('El segundo día va después del primero.');return}
+      let n=0;for(let f=f1;f<=f2&&n<62;f=masDias(f,1),n++){c.horario=c.horario.filter(x=>!(x.p===id&&x.f===f));c.horario.push({id:'h'+Date.now().toString(36)+n,p:id,f,d,h,nota})}
+      guardaCfg(n===1?'Turno añadido. Lo verá en su móvil.':n+' turnos añadidos. Los verá en su móvil.');draw(o)}};
+  const o=hoja('');draw(o)}
 
 /* Cajas */
 const cierres=()=>((EST&&EST.cierres)||[]).filter(c=>c&&c.hasta);
@@ -551,12 +636,12 @@ function copiaVieja(t){try{const a=document.createElement('textarea');a.value=t;
 function vCamareros(){const c=config(),F=fichajes(),hoyL=lunesDe(ymd(Date.now()));
   const act=c.camareros.filter(x=>x.activo!==false);
   const filas=act.map(x=>{const m=semana(x.id,SEM,F),o=ordDe(x,SEM)*60,ex=Math.max(0,m-o),d=dentro(x.id,F);
-    return `<button class="it" data-cam="${esc(x.id)}"><div class="sp"><div class="t">${esc(x.nm)} ${d?`<span class="pill p-ok">dentro desde ${hhmm(d.in)}</span>`:''}${accAj(x)?' <span class="pill p-mute">Productos y aparatos</span>':''}</div><div class="s">${hTxt(m)} de ${hTxt(o)} ordinarias</div></div><div class="n">${ex?`<span class="pill p-warn">+${hTxt(ex)} extra</span>`:'<span class="pill p-mute">sin extra</span>'}</div></button><button class="btn sm" data-wh="${esc(x.id)}" style="margin:-2px 0 8px auto;display:block">Horas y resumen</button>`}).join('');
+    return `<button class="it" data-cam="${esc(x.id)}"><div class="sp"><div class="t">${esc(x.nm)} ${d?`<span class="pill p-ok">dentro desde ${hhmm(d.in)}</span>`:''}${accAj(x)?' <span class="pill p-mute">Productos y aparatos</span>':''}</div><div class="s">${hTxt(m)} de ${hTxt(o)} ordinarias</div></div><div class="n">${ex?`<span class="pill p-warn">+${hTxt(ex)} extra</span>`:'<span class="pill p-mute">sin extra</span>'}</div></button><div style="display:flex;gap:6px;justify-content:flex-end;margin:-2px 0 8px"><button class="btn sm" data-hor="${esc(x.id)}">Horario${(c.horario||[]).some(h=>h.p===x.id&&h.f>=ymd(Date.now()))?' ✓':''}</button><button class="btn sm" data-wh="${esc(x.id)}">Horas y resumen</button></div>`}).join('');
   const mesF=ymd(Date.now()).slice(0,7);
   const resM=act.map(x=>Object.assign({x},resumenMes(x.id,MES,F)));
   const olvidos=F.filter(f=>!f.out&&Date.now()-f.in>14*3600e3);
   const P=pendientes();
-  return `${P.length?`<section class="card" style="border-color:#D9A441"><h2>Horas por validar (${P.length})</h2><div class="list">${P.map(({f,cp,x,k})=>`<div class="it" style="cursor:default;flex-wrap:wrap"><div class="sp"><div class="t">${esc(nombre(f.p))} · ${cp==='in'?'entrada':'salida'} ${diaCorto(ymd(x.t))}</div>
+  return `${vRegsPend()}${P.length?`<section class="card" style="border-color:#D9A441"><h2>Horas por validar (${P.length})</h2><div class="list">${P.map(({f,cp,x,k})=>`<div class="it" style="cursor:default;flex-wrap:wrap"><div class="sp"><div class="t">${esc(nombre(f.p))} · ${cp==='in'?'entrada':'salida'} ${diaCorto(ymd(x.t))}</div>
      <div class="s">Fichó a las ${hhmm(f[cp])} · dice <b style="color:var(--ink)">${hhmm(x.t)}</b>${x.nota?' · «'+esc(x.nota)+'»':''}</div></div>
      <div style="display:flex;gap:6px"><button class="btn sm pri" data-vk="${esc(k)}" data-st="ok">Validar</button><button class="btn sm" data-vk="${esc(k)}" data-st="no">Rechazar</button></div></div>`).join('')}</div>
    <p class="muted" style="font-size:12.5px;margin:8px 0 0">Validar: cuenta la hora que dice. Rechazar: cuenta la hora a la que pulsó. Para poner otra hora, toca su nombre abajo y corrige el fichaje.</p></section>`:''}
@@ -571,6 +656,7 @@ function vCamareros(){const c=config(),F=fichajes(),hoyL=lunesDe(ymd(Date.now())
    ${resM.length>1?`<tr><td><b>Total</b></td><td class="r">${hTxt(resM.reduce((a,r)=>a+r.tot,0))}</td><td class="r">${hTxt(resM.reduce((a,r)=>a+r.extra,0))}</td><td class="r"><b>${eur(resM.reduce((a,r)=>a+r.eur,0))}</b></td></tr>`:''}</tbody></table>
    <p class="muted" style="font-size:13px;margin:8px 0 0">Extra a ${eur(c.extra)}/h (se cambia en Ajustes). Cada semana cuenta en el mes de su domingo.</p></section>
   <button class="btn" id="cnew">Añadir camarero</button>
+  <section class="card"><h2>Espacio de los camareros</h2><p class="muted" style="font-size:13px;margin:4px 0 0">Cada uno entra desde su móvil en <b>kiosko-topaz.vercel.app/panel/?camarero</b> con su nombre y la clave del móvil que le pongas (toca su nombre › Cambiar). Ve su horario previsto, sus horas trabajadas y sus horas extra, y puede apuntar horas. Solo ve lo suyo.</p></section>
   ${c.camareros.some(x=>x.activo===false)?`<section class="card"><h2>De baja</h2><div class="list">${c.camareros.filter(x=>x.activo===false).map(x=>`<button class="it" data-cam="${esc(x.id)}"><div class="sp t">${esc(x.nm)}</div><span class="pill p-mute">de baja</span></button>`).join('')}</div></section>`:''}`}
 function huerfanos(){const c=config(),n={};((EST&&EST.fichajes)||[]).forEach(f=>{if(!camDe(f.p)&&!c.alias[f.p])n[f.p]=(n[f.p]||0)+1});return Object.entries(n)}
 function aCamareros(){$$('[data-olv]').forEach(b=>b.onclick=()=>{const f=fichajes().find(z=>z.k===b.dataset.olv);if(f)editaFichaje(f.p,f,()=>pinta())});
@@ -578,6 +664,8 @@ function aCamareros(){$$('[data-olv]').forEach(b=>b.onclick=()=>{const f=fichaje
   $('#mp').onclick=()=>{MES=mesMas(MES,-1);pinta()};$('#mn').onclick=()=>{MES=mesMas(MES,1);pinta()};
   $$('[data-cam]').forEach(b=>b.onclick=()=>hojaHoras(b.dataset.cam));
   $$('[data-wh]').forEach(b=>b.onclick=()=>hojaHoras(b.dataset.wh));
+  $$('[data-hor]').forEach(b=>b.onclick=()=>editaHorario(b.dataset.hor));
+  $$('[data-rv]').forEach(b=>b.onclick=()=>revisaReg(b.dataset.rv,b.dataset.st));
   $('#cnew').onclick=()=>editaCam(null)}
 function verCam(id){const x=camDe(id);if(!x)return;let mes=MES;
   const draw=(o)=>{const F=fichajes(),r=resumenMes(id,mes,F);const lst=F.filter(f=>f.p===id&&ymd(f.in).slice(0,7)===mes).reverse();
@@ -609,12 +697,17 @@ function editaCam(id){const c=config();const x=id?camDe(id):null;const hoyL=lune
    <label class="f">Desde la semana del<input class="inp" id="ed" type="date" value="${hoyL}"></label></div>
    <p class="muted" style="font-size:13px;margin:0">Lo que pase de estas horas en una semana (de lunes a domingo) cuenta como extra. Un cambio vale desde esa semana; las anteriores se quedan como estaban.</p>
    <label style="display:flex;gap:10px;align-items:flex-start;font-size:14.5px"><input type="checkbox" id="ea" style="width:22px;height:22px;flex:none" ${accAj(x)?'checked':''}><span>Puede entrar en <b>«Productos y aparatos»</b> de la tablet (carta, precios, impresora y cajón). El resto de Administración sigue siendo solo tuyo.</span></label>
+   <label class="f">Clave para su móvil (4 a 8 números)<input class="inp" id="ek" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" placeholder="${x&&x.cm?'Ya tiene clave: escribe otra para cambiarla':'Sin clave: no puede entrar en su espacio'}"></label>
+   ${x&&x.cm?'<label style="display:flex;gap:10px;align-items:center;font-size:14px"><input type="checkbox" id="ekq" style="width:20px;height:20px"> Quitar la clave (ya no podrá entrar en su móvil)</label>':''}
+   <p class="muted" style="font-size:12.5px;margin:-4px 0 0">Con ella entra en <b>kiosko-topaz.vercel.app/panel/?camarero</b> para ver su horario y sus horas y apuntar horas. Solo se guarda cifrada: si se le olvida, pon otra.</p>
    ${x?'':'<p class="muted" style="font-size:13px;margin:0">Saldrá en la tablet en unos minutos. La primera vez que entre, creará su clave de 4 números.</p>'}
    <button class="btn pri" id="eg">Guardar</button>${x?`<button class="btn ${x.activo===false?'':'bad'}" id="eb">${x.activo===false?'Volver a dar de alta':'Dar de baja'}</button>`:''}</section>`,(o,cierra)=>{
     o.querySelector('#eg').onclick=()=>{const nm=o.querySelector('#en').value.trim();const h=parseFloat(o.querySelector('#eo').value);const d=lunesDe(o.querySelector('#ed').value||hoyL);
       if(!nm){o.querySelector('#en').focus();return}if(isNaN(h)||h<0){o.querySelector('#eo').focus();return}
       const tl=o.querySelector('#et').value.trim();if(tl&&!telWa(tl)){o.querySelector('#et').focus();toast('Ese móvil no parece bien: pon los 9 números.');return}
+      const kv=o.querySelector('#ek').value.trim();if(kv&&!/^\d{4,8}$/.test(kv)){o.querySelector('#ek').focus();toast('La clave del móvil son de 4 a 8 números.');return}
       let y=x;if(!y){y={id:'c'+Date.now().toString(36),nm,activo:true,ord:[]};c.camareros.push(y)}
+      {const kq=o.querySelector('#ekq');if(kq&&kq.checked)y.quitaClave=true;else if(kv)y.nuevaClave=kv}
       y.acc=o.querySelector('#ea').checked?['ajustes']:[];y.tel=tl;{const cv=parseFloat(String(o.querySelector('#ec').value).replace(',','.'));if(cv>0)y.cmes=r2(cv);else delete y.cmes;delete y.coste}y.nm=nm;y.ord=(y.ord||[]).filter(v=>v.desde!==d);if(ordDe(y,d)!==h||!y.ord.length)y.ord.push({desde:d,h});y.ord.sort((a,b)=>a.desde<b.desde?-1:1);
       cierra();guardaCfg()};
     const eb=o.querySelector('#eb');if(eb)eb.onclick=()=>{x.activo=x.activo===false;cierra();guardaCfg(x.activo?'Dado de alta.':'Dado de baja. Ya no sale en la tablet.')}})}

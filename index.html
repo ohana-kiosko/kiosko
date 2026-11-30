@@ -258,9 +258,15 @@ const fmtQ=n=>Number.isInteger(n)?String(n):n.toFixed(n<10?1:0).replace('.',',')
 /* ---------- Personas ---------- */
 const STAFF=[
  {id:'isidro',nm:'Isidro',rol:'admin',puesto:'Administrador',eh:0,ord:0},
- {id:'ely',nm:'Ely',rol:'trabajador',puesto:'Equipo',eh:0,ord:0},
- {id:'gonzalo',nm:'Gonzalo',rol:'trabajador',puesto:'Equipo',eh:0,ord:0}
+ {id:'ely',nm:'Ely',rol:'trabajador',puesto:'Equipo',eh:0,ord:0,acc:['ajustes']},
+ {id:'gonzalo',nm:'Gonzalo',rol:'trabajador',puesto:'Equipo',eh:0,ord:0},
+ {id:'isa',nm:'Isa',rol:'trabajador',puesto:'Equipo',eh:0,ord:0,acc:['ajustes']}
 ];
+/* Permisos por persona (dueño, 30 nov 2026): además de lo de todos, un camarero puede tener acceso a apartados de Administración.
+   Hoy solo existe 'ajustes' («Productos y aparatos»). Se marca en el panel del móvil (Camareros › persona › «Puede entrar en
+   Productos y aparatos»). Si el panel aún no lo dice, Ely e Isa lo tienen y el resto no. */
+const ACC_DEF=nm=>/^(el[iy]|isa)\b/i.test(String(nm||'').trim())?['ajustes']:[];
+const accDe=c=>Array.isArray(c&&c.acc)?c.acc.filter(x=>x==='ajustes'):ACC_DEF(c&&c.nm);
 /* Claves: cada uno crea la suya la primera vez que entra en este aparato. Se guardan cifradas (SHA-256) en el aparato, nunca en el código. */
 const PINK='ohk-pins';
 function getPins(){try{return JSON.parse(localStorage.getItem(PINK)||'{}')}catch(e){return {}}}
@@ -700,9 +706,12 @@ const PAGES=[
 ];
 function current(){const h=location.hash.slice(1);return PAGES.find(p=>p.id===h)||PAGES[0]}
 const isAdm=()=>user&&user.rol==='admin';
+/* ¿Puede la persona que está dentro abrir este apartado? El administrador, todo; los demás, lo que no es de Administración y lo que
+   tengan dado en su ficha (acc). Se mira en STAFF por si el panel ha cambiado los permisos después de entrar. */
+const puede=p=>{if(!p.adm||isAdm())return true;if(!user)return false;const s=STAFF.find(x=>x.id===user.id)||user;return (s.acc||[]).includes(p.id)};
 function nav(){
   const c=current();let g='';
-  $('#nav').innerHTML=PAGES.map(p=>{const head=p.g!==g?`<div class="grp">${p.g}${p.adm?' · solo Isidro':''}</div>`:'';g=p.g;const lk=p.adm&&!isAdm();
+  $('#nav').innerHTML=PAGES.map(p=>{const head=p.g!==g?`<div class="grp">${p.g}${p.adm&&(isAdm()||!PAGES.some(q=>q.adm&&puede(q)))?' · solo Isidro':''}</div>`:'';g=p.g;const lk=!puede(p);
    const badge=p.id==='pedidos'?pedCount():p.id==='comandas'?COMANDAS.filter(x=>!x.done).length:0;
    return head+`<a href="#${p.id}" class="${p.id===c.id?'on':''} ${lk?'locked':''}" ${p.id===c.id?'aria-current="page"':''}><svg class="ni" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAVI[p.id]||''}</svg>${p.t}${lk?' 🔒':''}${badge?`<span class="badge">${badge}</span>`:''}</a>`}).join('');
   $('#who').innerHTML=user?`<div>Dentro: <b>${user.nm}</b><br>${user.rol==='admin'?'Administrador (no ficha)':'Trabajador · '+(fichado(user.id)?'fichado '+hhmm(hEf(fichado(user.id),'in')):'sin fichar')}</div><button id="whoret" style="margin-bottom:6px">Retirada de efectivo</button><button id="salir">Cambiar de persona</button>`:'';
@@ -722,7 +731,7 @@ function fichaConfirma(){if(!user||user.rol==='admin')return;const f=fichado(use
   $('#fcok').onclick=()=>{const t=Date.now(),g=fichado(user.id);if(g){g.out=t;encola(user.id,'out',t)}else{FICHAJES.push({p:user.id,in:t,out:null});encola(user.id,'in',t)}closeModal();render()}}
 function render(){
   const p=current();nav();drawNet();$('#ttl').textContent=p.t;$('#sub').textContent=p.s;$('#clock').textContent=hhmm();pintaTopFi();
-  if(p.adm&&!isAdm()){$('#view').innerHTML=`<div class="card"><div class="bd" style="display:flex;flex-direction:column;gap:12px;align-items:flex-start"><h2 style="margin:0;font-size:20px">Solo para el administrador</h2><p class="muted" style="margin:0">Esta parte la ve Isidro. Los trabajadores pueden vender, hacer comandas, cerrar caja, ver faltas y pedidos, subir facturas y fichar.</p><button class="btn pri" id="asadm">Entrar como Isidro</button></div></div>`;$('#asadm').onclick=()=>{pickPerson='isidro';user=null;showLock()};return}
+  if(!puede(p)){$('#view').innerHTML=`<div class="card"><div class="bd" style="display:flex;flex-direction:column;gap:12px;align-items:flex-start"><h2 style="margin:0;font-size:20px">Solo para el administrador</h2><p class="muted" style="margin:0">Esta parte la ve Isidro. Los trabajadores pueden vender, hacer comandas, cerrar caja, ver faltas y pedidos, subir facturas y fichar.</p><button class="btn pri" id="asadm">Entrar como Isidro</button></div></div>`;$('#asadm').onclick=()=>{pickPerson='isidro';user=null;showLock()};return}
   /* Caja olvidada abierta de un día para otro (dueño, 23 nov 2026: «si se nos olvida cerrar la caja, se debe cerrar en el mismo día
      en que se abrió»). Hasta las 6 de la mañana es la misma jornada; después, no se puede vender hasta cerrarla, y el cierre se apunta
      en el día en que se abrió. */
@@ -1551,7 +1560,7 @@ V.ajustes=()=>`<div class="row"><section class="card" style="flex:2 1 520px"><h2
  </div></section></div>
  <section class="card"><h2>Copia de seguridad del aparato</h2><div class="bd" style="display:flex;flex-direction:column;gap:10px">
   <div class="muted" style="font-size:13.5px">Antes de desinstalar la app o pasar de la app de Chrome a la app Kiosko Ohana: pulsa «Copiar». En la app nueva, pega el texto en el recuadro y pulsa «Recuperar». Guarda precios, productos, claves de 4 números, impresora, cuentas y caja.</div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" id="bkcopy">Copiar copia de seguridad</button><button class="btn" id="bkrest">Recuperar desde el texto pegado</button></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" id="bkcopy">Copiar copia de seguridad</button>${isAdm()?'<button class="btn" id="bkrest">Recuperar desde el texto pegado</button>':''}</div>
   <textarea class="inp" id="bktxt" style="min-height:80px;padding:10px;font-size:12px" placeholder="Aquí aparece la copia, o pégala aquí para recuperarla"></textarea>
   <div id="bkmsg" class="muted" style="font-size:13px"></div></div></section>
  <section class="card"><h2>Si se va el wifi</h2><div class="bd" style="display:flex;flex-direction:column;gap:8px;font-size:14.5px;line-height:1.5">
@@ -1725,10 +1734,10 @@ function encola(id,tipo,t){marcaPanel(true)}
 const lunesK=d=>{const x=new Date(d+'T12:00:00');x.setDate(x.getDate()-(x.getDay()+6)%7);return x.toLocaleDateString('sv-SE')};
 function ordCfg(c,l){const v=((c&&c.ord)||[]).filter(o=>o.desde<=l).sort((p,q)=>p.desde<q.desde?-1:1).pop();return v?+v.h:20}
 function aplicaConfig(){if(!CFG||!Array.isArray(CFG.camareros)||!CFG.camareros.length)return false;const adm=STAFF.filter(x=>x.rol==='admin'),l=lunesK(hoyK());
-  STAFF.splice(0,STAFF.length,...adm,...CFG.camareros.filter(c=>c&&c.id&&c.activo!==false).map(c=>({id:c.id,nm:c.nm,rol:'trabajador',puesto:'Camarero',eh:0,ord:ordCfg(c,l)})));return true}
+  STAFF.splice(0,STAFF.length,...adm,...CFG.camareros.filter(c=>c&&c.id&&c.activo!==false).map(c=>({id:c.id,nm:c.nm,rol:'trabajador',puesto:'Camarero',eh:0,ord:ordCfg(c,l),acc:accDe(c)})));return true}
 /* Camareros que había traído la web de la escuela (solo nombres), hasta que el dueño los ponga en el panel. */
 function aplicaEquipo(lst){if(!Array.isArray(lst)||!lst.length)return;const adm=STAFF.filter(x=>x.rol==='admin');
-  STAFF.splice(0,STAFF.length,...adm,...lst.map(x=>({id:x.id,nm:x.n,rol:'trabajador',puesto:'Camarero',eh:0,ord:x.ord||0})))}
+  STAFF.splice(0,STAFF.length,...adm,...lst.map(x=>({id:x.id,nm:x.n,rol:'trabajador',puesto:'Camarero',eh:0,ord:x.ord||0,acc:accDe({nm:x.n,acc:x.acc})})))}
 async function leeConfig(){if(!PANEL||navigator.onLine===false)return;
   try{const r=await panelApi('GET','config');const nueva=JSON.stringify(r.config||{});if(nueva===JSON.stringify(CFG||{}))return;CFG=r.config||{};lsS(CFGK,CFG);aplicaConfig();try{aplicaProvs();if(current().id==='pedidos'&&$('#modal').hidden)render()}catch(e){}
     if(!$('#lock').hidden&&!pinBuf&&!pinNuevo)showLock();else if(user&&['equipo','fichar'].includes(current().id)&&$('#modal').hidden)render()}catch(e){}}

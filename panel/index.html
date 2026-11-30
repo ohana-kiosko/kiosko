@@ -548,7 +548,7 @@ function copiaVieja(t){try{const a=document.createElement('textarea');a.value=t;
 function vCamareros(){const c=config(),F=fichajes(),hoyL=lunesDe(ymd(Date.now()));
   const act=c.camareros.filter(x=>x.activo!==false);
   const filas=act.map(x=>{const m=semana(x.id,SEM,F),o=ordDe(x,SEM)*60,ex=Math.max(0,m-o),d=dentro(x.id,F);
-    return `<button class="it" data-cam="${esc(x.id)}"><div class="sp"><div class="t">${esc(x.nm)} ${d?`<span class="pill p-ok">dentro desde ${hhmm(d.in)}</span>`:''}</div><div class="s">${hTxt(m)} de ${hTxt(o)} ordinarias</div></div><div class="n">${ex?`<span class="pill p-warn">+${hTxt(ex)} extra</span>`:'<span class="pill p-mute">sin extra</span>'}</div></button><button class="btn sm" data-wh="${esc(x.id)}" style="margin:-2px 0 8px auto;display:block">Horas y resumen</button>`}).join('');
+    return `<button class="it" data-cam="${esc(x.id)}"><div class="sp"><div class="t">${esc(x.nm)} ${d?`<span class="pill p-ok">dentro desde ${hhmm(d.in)}</span>`:''}${accAj(x)?' <span class="pill p-mute">Productos y aparatos</span>':''}</div><div class="s">${hTxt(m)} de ${hTxt(o)} ordinarias</div></div><div class="n">${ex?`<span class="pill p-warn">+${hTxt(ex)} extra</span>`:'<span class="pill p-mute">sin extra</span>'}</div></button><button class="btn sm" data-wh="${esc(x.id)}" style="margin:-2px 0 8px auto;display:block">Horas y resumen</button>`}).join('');
   const mesF=ymd(Date.now()).slice(0,7);
   const resM=act.map(x=>Object.assign({x},resumenMes(x.id,MES,F)));
   const olvidos=F.filter(f=>!f.out&&Date.now()-f.in>14*3600e3);
@@ -594,6 +594,8 @@ function verCam(id){const x=camDe(id);if(!x)return;let mes=MES;
     o.querySelector('[data-add]').onclick=()=>editaFichaje(id,null,()=>draw(o));
     o.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>editaFichaje(id,fichajes().find(f=>f.k===b.dataset.f),()=>draw(o)))};
   const o=hoja('');draw(o)}
+/* Permiso de «Productos y aparatos» (30 nov 2026). Si la ficha aún no lo dice, Ely e Isa lo tienen (igual que en la tablet). */
+const accAj=x=>x?(Array.isArray(x.acc)?x.acc.includes('ajustes'):/^(el[iy]|isa)\b/i.test(String(x.nm||'').trim())):false;
 function editaCam(id){const c=config();const x=id?camDe(id):null;const hoyL=lunesDe(ymd(Date.now()));
   hoja(`<div class="row"><h3>${x?'Cambiar '+esc(x.nm):'Nuevo camarero'}</h3><button class="btn sm" data-x>Cancelar</button></div>
   <section class="card" style="display:flex;flex-direction:column;gap:12px"><label class="f">Nombre<input class="inp" id="en" maxlength="40" value="${x?esc(x.nm):''}" required></label>
@@ -603,13 +605,14 @@ function editaCam(id){const c=config();const x=id?camDe(id):null;const hoyL=lune
    <div class="row"><label class="f">Horas ordinarias por semana<input class="inp" id="eo" type="number" min="0" max="60" step="0.5" inputmode="decimal" value="${x?ordDe(x,hoyL):20}"></label>
    <label class="f">Desde la semana del<input class="inp" id="ed" type="date" value="${hoyL}"></label></div>
    <p class="muted" style="font-size:13px;margin:0">Lo que pase de estas horas en una semana (de lunes a domingo) cuenta como extra. Un cambio vale desde esa semana; las anteriores se quedan como estaban.</p>
+   <label style="display:flex;gap:10px;align-items:flex-start;font-size:14.5px"><input type="checkbox" id="ea" style="width:22px;height:22px;flex:none" ${accAj(x)?'checked':''}><span>Puede entrar en <b>«Productos y aparatos»</b> de la tablet (carta, precios, impresora y cajón). El resto de Administración sigue siendo solo tuyo.</span></label>
    ${x?'':'<p class="muted" style="font-size:13px;margin:0">Saldrá en la tablet en unos minutos. La primera vez que entre, creará su clave de 4 números.</p>'}
    <button class="btn pri" id="eg">Guardar</button>${x?`<button class="btn ${x.activo===false?'':'bad'}" id="eb">${x.activo===false?'Volver a dar de alta':'Dar de baja'}</button>`:''}</section>`,(o,cierra)=>{
     o.querySelector('#eg').onclick=()=>{const nm=o.querySelector('#en').value.trim();const h=parseFloat(o.querySelector('#eo').value);const d=lunesDe(o.querySelector('#ed').value||hoyL);
       if(!nm){o.querySelector('#en').focus();return}if(isNaN(h)||h<0){o.querySelector('#eo').focus();return}
       const tl=o.querySelector('#et').value.trim();if(tl&&!telWa(tl)){o.querySelector('#et').focus();toast('Ese móvil no parece bien: pon los 9 números.');return}
       let y=x;if(!y){y={id:'c'+Date.now().toString(36),nm,activo:true,ord:[]};c.camareros.push(y)}
-      y.tel=tl;{const cv=parseFloat(String(o.querySelector('#ec').value).replace(',','.'));if(cv>0)y.cmes=r2(cv);else delete y.cmes;delete y.coste}y.nm=nm;y.ord=(y.ord||[]).filter(v=>v.desde!==d);if(ordDe(y,d)!==h||!y.ord.length)y.ord.push({desde:d,h});y.ord.sort((a,b)=>a.desde<b.desde?-1:1);
+      y.acc=o.querySelector('#ea').checked?['ajustes']:[];y.tel=tl;{const cv=parseFloat(String(o.querySelector('#ec').value).replace(',','.'));if(cv>0)y.cmes=r2(cv);else delete y.cmes;delete y.coste}y.nm=nm;y.ord=(y.ord||[]).filter(v=>v.desde!==d);if(ordDe(y,d)!==h||!y.ord.length)y.ord.push({desde:d,h});y.ord.sort((a,b)=>a.desde<b.desde?-1:1);
       cierra();guardaCfg()};
     const eb=o.querySelector('#eb');if(eb)eb.onclick=()=>{x.activo=x.activo===false;cierra();guardaCfg(x.activo?'Dado de alta.':'Dado de baja. Ya no sale en la tablet.')}})}
 const aHora=(d,t)=>{if(!d||!t)return null;const v=new Date(d+'T'+t+':00').getTime();return isNaN(v)?null:v};

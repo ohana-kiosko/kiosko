@@ -21,6 +21,16 @@
 //   POST {a:'vivo', datos}             (tablet)                       -> lo que pasa ahora en caja (cobros de hoy, mesas, faltas…)
 //   GET  ?a=vivo                       (dueño)                        -> {vivo, modo}
 //
+// Espacio de cada camarero en su móvil (dueño, 30 nov 2026, fase 4). Mismo panel (/panel/), entrando como camarero:
+//   POST {a:'entrarCam', nombre, clave}  -> {tok}   La clave del móvil la pone el dueño en el panel (Camareros › persona). Se
+//                                         guarda solo su huella (camareros[i].cm, HMAC con TPV_CLAVE), nunca la clave.
+//   GET  ?a=yo                         (camarero)  -> solo SUS datos: su ficha, sus fichajes con las correcciones, su horario
+//                                                     previsto y sus registros. Nada de cajas, ventas ni de los demás.
+//   POST {a:'registro', tipo:'trabajo'|'extra', f, d, h, nota}  (camarero) -> apunta horas trabajadas o extra (kiosko/registros.json)
+//   POST {a:'borraRegistro', rid}      (camarero: los suyos sin revisar; dueño: cualquiera)
+//   POST {a:'revisaRegistro', rid, st:'ok'|'no'}  (dueño)
+//   El horario previsto lo pone el dueño en config.horario = [{id, p, f:'AAAA-MM-DD', d:'HH:MM', h:'HH:MM', nota}].
+//
 // «En directo» (dueño, 23 nov 2026: «que pueda ir viendo lo que va pasando en caja»). Si el proyecto tiene una base Redis
 // conectada (variables KV_REST_API_URL y KV_REST_API_TOKEN, o UPSTASH_REDIS_REST_URL y UPSTASH_REDIS_REST_TOKEN, las pone
 // Vercel al conectarla), lo de ahora va ahí y la tablet lo manda cada 30 s (modo 'redis'). Si no, va al almacén Blob y la
@@ -68,12 +78,37 @@ const leeVivo = async () => hayRedis() ? JSON.parse((await redis(['GET', 'kiosko
 const guardaVivo = async d => hayRedis() ? redis(['SET', 'kiosko:vivo', JSON.stringify(d)]) : escribir('kiosko/vivo.json', d);
 
 const firma = (C, txt) => crypto.createHmac('sha256', 'panel-kiosko|' + C).update(txt).digest('base64url');
+// Devuelve 'tpv', 'dueno' o 'cam:<id>' (camarero). El token del camarero es cam_<id en base64url>.<azar>.<firma>.
 function quienEs(req, C) {
   const tok = String(req.headers['x-tok'] || '');
   const [q, al, f] = tok.split('.');
-  if (!q || !al || !f || !['tpv', 'dueno'].includes(q)) return null;
+  if (!q || !al || !f || !(['tpv', 'dueno'].includes(q) || /^cam_[A-Za-z0-9_-]+$/.test(q))) return null;
   const b = firma(C, q + '.' + al), a1 = Buffer.from(f), a2 = Buffer.from(b);
-  return a1.length === a2.length && crypto.timingSafeEqual(a1, a2) ? q : null;
+  if (!(a1.length === a2.length && crypto.timingSafeEqual(a1, a2))) return null;
+  return q.startsWith('cam_') ? 'cam:' + Buffer.from(q.slice(4), 'base64url').toString('utf8') : q;
+}
+const huellaCam = (C, id, clave) => firma(C, 'cam|' + id + '|' + String(clave).trim());
+const sinAcentos = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+const RE_F = /^\d{4}-\d{2}-\d{2}$/, RE_H = /^([01]\d|2[0-3]):[0-5]\d$/;
+async function leeRegistros() { const r = await leer('kiosko/registros.json'); return r && Array.isArray(r.lista) ? r : { lista: [] }; }
+// Lo que ve un camarero: solo lo suyo. Las correcciones del dueño (fix, valida, pagado) van por clave «id|…», así que se filtran por id.
+function datosDe(id, estado, config, regs) {
+  const c = config || {}, al = c.alias || {}, delCam = k => String(k).split('|')[0];
+  const suyo = p => p === id || al[p] === id;
+  const yo = (c.camareros || []).find(x => x && x.id === id) || null;
+  const filtra = o => Object.fromEntries(Object.entries(o || {}).filter(([k]) => suyo(delCam(k))));
+  return {
+    yo: yo ? { id: yo.id, nm: yo.nm, ord: yo.ord || [], activo: yo.activo !== false } : null,
+    estado: { fichajes: ((estado && estado.fichajes) || []).filter(f => f && suyo(f.p)), recibido: estado && estado.recibido },
+    config: {
+      camareros: yo ? [{ id: yo.id, nm: yo.nm, ord: yo.ord || [], activo: yo.activo !== false }] : [],
+      fix: filtra(c.fix), valida: filtra(c.valida), pagado: filtra(c.pagado),
+      alias: Object.fromEntries(Object.entries(al).filter(([, v]) => v === id)),
+      nuevos: (c.nuevos || []).filter(n => n && n.p === id),
+      horario: (c.horario || []).filter(h => h && h.p === id),
+    },
+    registros: regs.lista.filter(r => r.p === id),
+  };
 }
 
 async function cuerpo(req) {
@@ -101,10 +136,18 @@ module.exports = async (req, res) => {
     if (req.method === 'GET') {
       const q = quienEs(req, C);
       if (!q) return res.status(401).json({ error: 'Hay que volver a entrar.' });
+      if (q.startsWith('cam:')) {
+        if (a !== 'yo') return res.status(403).json({ error: 'No permitido' });
+        const id = q.slice(4);
+        const [estado, config, regs] = await Promise.all([leer('kiosko/estado.json'), leer('kiosko/config.json'), leeRegistros()]);
+        const cam = ((config && config.camareros) || []).find(x => x && x.id === id);
+        if (!cam || cam.activo === false || !cam.cm) return res.status(401).json({ error: 'Hay que volver a entrar.' });
+        return res.status(200).json(datosDe(id, estado, config, regs));
+      }
       if (a === 'config') return res.status(200).json({ config: (await leer('kiosko/config.json')) || {} });
       if (a === 'todo' && q === 'dueno') {
-        const [estado, config, vivo] = await Promise.all([leer('kiosko/estado.json'), leer('kiosko/config.json'), leeVivo().catch(() => null)]);
-        return res.status(200).json({ estado: estado || null, config: config || {}, vivo: vivo || null, modo: hayRedis() ? 'redis' : 'blob' });
+        const [estado, config, vivo, regs] = await Promise.all([leer('kiosko/estado.json'), leer('kiosko/config.json'), leeVivo().catch(() => null), leeRegistros().catch(() => ({ lista: [] }))]);
+        return res.status(200).json({ estado: estado || null, config: config || {}, vivo: vivo || null, registros: regs.lista, modo: hayRedis() ? 'redis' : 'blob' });
       }
       if (a === 'vivo' && q === 'dueno') return res.status(200).json({ vivo: (await leeVivo()) || null, modo: hayRedis() ? 'redis' : 'blob' });
       return res.status(400).json({ error: 'Acción no válida' });
@@ -121,8 +164,50 @@ module.exports = async (req, res) => {
       const al = crypto.randomBytes(12).toString('base64url');
       return res.status(200).json({ tok: quien + '.' + al + '.' + firma(C, quien + '.' + al) });
     }
+    if (b.a === 'entrarCam') {
+      const config = (await leer('kiosko/config.json')) || {};
+      const nm = sinAcentos(b.nombre), clave = String(b.clave || '').trim();
+      const cand = (config.camareros || []).filter(x => x && x.activo !== false && x.cm && nm &&
+        (sinAcentos(x.nm) === nm || sinAcentos(x.nm).split(/\s+/)[0] === nm));
+      const cam = cand.find(x => { const h1 = Buffer.from(huellaCam(C, x.id, clave)), h2 = Buffer.from(String(x.cm)); return h1.length === h2.length && crypto.timingSafeEqual(h1, h2); });
+      if (!cam || !/^\d{4,8}$/.test(clave)) {
+        await new Promise(r => setTimeout(r, 900));
+        return res.status(401).json({ error: 'Nombre o clave incorrectos. La clave del móvil te la da Dirección.' });
+      }
+      const qq = 'cam_' + Buffer.from(cam.id, 'utf8').toString('base64url'), al = crypto.randomBytes(12).toString('base64url');
+      return res.status(200).json({ tok: qq + '.' + al + '.' + firma(C, qq + '.' + al), nm: cam.nm });
+    }
     const q = quienEs(req, C);
     if (!q) return res.status(401).json({ error: 'Hay que volver a entrar.' });
+    if (b.a === 'registro' && q.startsWith('cam:')) {
+      const id = q.slice(4), tipo = b.tipo === 'extra' ? 'extra' : 'trabajo';
+      const f = String(b.f || ''), d = String(b.d || ''), h = String(b.h || ''), nota = String(b.nota || '').trim().slice(0, 300);
+      if (!RE_F.test(f) || !RE_H.test(d) || !RE_H.test(h) || d === h) return res.status(400).json({ error: 'Pon el día y las horas de inicio y fin.' });
+      const config = (await leer('kiosko/config.json')) || {};
+      const cam = (config.camareros || []).find(x => x && x.id === id);
+      if (!cam || cam.activo === false || !cam.cm) return res.status(401).json({ error: 'Hay que volver a entrar.' });
+      const regs = await leeRegistros();
+      const r = { id: crypto.randomBytes(6).toString('base64url'), p: id, nm: cam.nm, tipo, f, d, h, nota, t: Date.now(), st: 'pend' };
+      regs.lista.push(r); if (regs.lista.length > 3000) regs.lista = regs.lista.slice(-3000);
+      await escribir('kiosko/registros.json', regs);
+      return res.status(200).json({ ok: true, registro: r });
+    }
+    if (b.a === 'borraRegistro' && (q === 'dueno' || q.startsWith('cam:'))) {
+      const regs = await leeRegistros(), i = regs.lista.findIndex(r => r.id === b.rid);
+      if (i < 0) return res.status(404).json({ error: 'Ya no existe' });
+      const r = regs.lista[i];
+      if (q !== 'dueno' && (r.p !== q.slice(4) || r.st !== 'pend')) return res.status(403).json({ error: 'Solo puedes quitar tus registros sin revisar.' });
+      regs.lista.splice(i, 1); await escribir('kiosko/registros.json', regs);
+      return res.status(200).json({ ok: true });
+    }
+    if (b.a === 'revisaRegistro' && q === 'dueno') {
+      const regs = await leeRegistros(), r = regs.lista.find(x => x.id === b.rid);
+      if (!r) return res.status(404).json({ error: 'Ya no existe' });
+      r.st = b.st === 'no' ? 'no' : b.st === 'pend' ? 'pend' : 'ok'; r.rev = Date.now();
+      await escribir('kiosko/registros.json', regs);
+      return res.status(200).json({ ok: true, registro: r });
+    }
+    if (q.startsWith('cam:')) return res.status(403).json({ error: 'No permitido' });
     if (b.a === 'subir' && q === 'tpv') {
       const d = b.datos;
       if (!d || typeof d !== 'object' || !Array.isArray(d.cierres) || !Array.isArray(d.fichajes)) return res.status(400).json({ error: 'Datos no válidos' });
@@ -148,9 +233,21 @@ module.exports = async (req, res) => {
       const c = b.config;
       if (!c || typeof c !== 'object' || !Array.isArray(c.camareros)) return res.status(400).json({ error: 'Datos no válidos' });
       if (JSON.stringify(c).length > 400000) return res.status(413).json({ error: 'Demasiados datos' });
+      // Clave del móvil de cada camarero: llega en claro una sola vez (nuevaClave) y se guarda solo su huella (cm).
+      // quitaClave:true la borra. Las huellas que ya había se conservan aunque el panel no las mande.
+      const antes = (await leer('kiosko/config.json')) || {};
+      c.camareros.forEach(x => {
+        if (!x || !x.id) return;
+        const prev = (antes.camareros || []).find(y => y && y.id === x.id);
+        if (x.quitaClave) delete x.cm;
+        else if (x.nuevaClave != null && /^\d{4,8}$/.test(String(x.nuevaClave).trim())) x.cm = huellaCam(C, x.id, x.nuevaClave);
+        else if (!x.cm && prev && prev.cm) x.cm = prev.cm;
+        delete x.nuevaClave; delete x.quitaClave;
+      });
+      if (c.horario != null && !Array.isArray(c.horario)) delete c.horario;
       c.t = Date.now();
       await escribir('kiosko/config.json', c);
-      return res.status(200).json({ ok: true, t: c.t });
+      return res.status(200).json({ ok: true, t: c.t, camareros: c.camareros });
     }
     return res.status(400).json({ error: 'Acción no válida' });
   } catch (e) {

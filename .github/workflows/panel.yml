@@ -33,6 +33,7 @@ jobs:
           set -e
           # 1 dic 2026: la contraseña ya no va en el código; sale del secreto ANDROID_FIRMA_CLAVE.
           if [ -z "$FIRMA_CLAVE" ]; then echo "::error::Falta el secreto ANDROID_FIRMA_CLAVE"; exit 1; fi
+          if printf '%s' "$FIRMA_CLAVE" | LC_ALL=C grep -q '[^!-~]'; then echo "::error::La contraseña de ANDROID_FIRMA_CLAVE solo puede llevar letras sin tilde (ni ñ), números y signos normales, sin espacios. Cámbiala en Settings › Secrets and variables › Actions."; exit 1; fi
           git fetch -q --depth=1 origin 3466fb2b2a2981317735aaa9e66de84051685a9b
           if [ "$FIRMA_CLAVE" = "$(git show 3466fb2b2a2981317735aaa9e66de84051685a9b:android/app/build.gradle.kts | sed -n 's/.*storePassword = "\(.*\)".*/\1/p')" ]; then echo "::error::ANDROID_FIRMA_CLAVE es la contraseña antigua, que está publicada. Pon una nueva."; exit 1; fi
           # Firma fija (secreto ANDROID_FIRMA_B64). Sin ella se crea una provisional: sirve, pero para instalar una versión

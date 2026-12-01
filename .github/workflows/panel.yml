@@ -28,16 +28,24 @@ jobs:
       - name: Firma e icono
         env:
           FIRMA: ${{ secrets.ANDROID_FIRMA_B64 }}
+          FIRMA_CLAVE: ${{ secrets.ANDROID_FIRMA_CLAVE }}
         run: |
-          # Firma fija (secreto ANDROID_FIRMA_B64, la misma que la app de la tablet). Sin ella se crea una provisional:
-          # sirve, pero para instalar una versión nueva hay que desinstalar antes la anterior.
+          set -e
+          # 1 dic 2026: la contraseña ya no va en el código; sale del secreto ANDROID_FIRMA_CLAVE.
+          if [ -z "$FIRMA_CLAVE" ]; then echo "::error::Falta el secreto ANDROID_FIRMA_CLAVE"; exit 1; fi
+          git fetch -q --depth=1 origin 3466fb2b2a2981317735aaa9e66de84051685a9b
+          if [ "$FIRMA_CLAVE" = "$(git show 3466fb2b2a2981317735aaa9e66de84051685a9b:android/app/build.gradle.kts | sed -n 's/.*storePassword = "\(.*\)".*/\1/p')" ]; then echo "::error::ANDROID_FIRMA_CLAVE es la contraseña antigua, que está publicada. Pon una nueva."; exit 1; fi
+          # Firma fija (secreto ANDROID_FIRMA_B64). Sin ella se crea una provisional: sirve, pero para instalar una versión
+          # nueva hay que desinstalar antes la anterior (en el panel no se pierde nada: solo hay que volver a entrar).
           if [ -n "$FIRMA" ]; then echo "$FIRMA" | base64 -d > android-panel/app/firma.jks
-          else keytool -genkeypair -keystore android-panel/app/firma.jks -storetype PKCS12 -alias kiosko -keyalg RSA -keysize 2048 -validity 15000 -storepass ohana-kiosko -keypass ohana-kiosko -dname "CN=Kiosko Ohana"; echo "::warning::Firma provisional"; fi
+          else keytool -genkeypair -keystore android-panel/app/firma.jks -storetype PKCS12 -alias kiosko -keyalg RSA -keysize 2048 -validity 15000 -storepass:env FIRMA_CLAVE -keypass:env FIRMA_CLAVE -dname "CN=Kiosko Ohana"; echo "::warning::Firma provisional"; fi
           printf 'android.useAndroidX=true\norg.gradle.jvmargs=-Xmx3g\n' > android-panel/gradle.properties
           mkdir -p android-panel/app/src/main/res/mipmap-xxxhdpi
           cp icon-192.png android-panel/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
       - name: Compilar
         working-directory: android-panel
+        env:
+          FIRMA_CLAVE: ${{ secrets.ANDROID_FIRMA_CLAVE }}
         run: gradle assembleRelease --stacktrace
       - name: Publicar para descargar
         env:

@@ -33,6 +33,9 @@ jobs:
           set -e
           # 1 dic 2026: la contraseña ya no va en el código; sale del secreto ANDROID_FIRMA_CLAVE.
           if [ -z "$FIRMA_CLAVE" ]; then echo "::error::Falta el secreto ANDROID_FIRMA_CLAVE"; exit 1; fi
+          # Quita espacios y saltos de línea al principio y al final (al escribirla en GitHub es fácil pulsar Intro sin querer).
+          FIRMA_CLAVE="$(printf '%s' "$FIRMA_CLAVE" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"; export FIRMA_CLAVE
+          case "$FIRMA_CLAVE" in *$'\n'*) echo "::error::La contraseña de ANDROID_FIRMA_CLAVE tiene varias líneas. Ponla en una sola línea."; exit 1;; esac
           if printf '%s' "$FIRMA_CLAVE" | LC_ALL=C grep -q '[^!-~]'; then echo "::error::La contraseña de ANDROID_FIRMA_CLAVE solo puede llevar letras sin tilde (ni ñ), números y signos normales, sin espacios. Cámbiala en Settings › Secrets and variables › Actions."; exit 1; fi
           git fetch -q --depth=1 origin 3466fb2b2a2981317735aaa9e66de84051685a9b
           if [ "$FIRMA_CLAVE" = "$(git show 3466fb2b2a2981317735aaa9e66de84051685a9b:android/app/build.gradle.kts | sed -n 's/.*storePassword = "\(.*\)".*/\1/p')" ]; then echo "::error::ANDROID_FIRMA_CLAVE es la contraseña antigua, que está publicada. Pon una nueva."; exit 1; fi

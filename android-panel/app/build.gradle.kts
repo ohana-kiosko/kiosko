@@ -27,9 +27,9 @@ android {
             storeFile = file("firma.jks")
             // La contraseña NO va en el código (dueño, 1 dic 2026, aviso de GitGuardian): llega del secreto del
             // repositorio ANDROID_FIRMA_CLAVE como variable de entorno FIRMA_CLAVE al compilar en GitHub Actions.
-            storePassword = System.getenv("FIRMA_CLAVE") ?: ""
+            storePassword = System.getenv("FIRMA_CLAVE")?.trim() ?: ""
             keyAlias = "kiosko"
-            keyPassword = System.getenv("FIRMA_CLAVE") ?: ""
+            keyPassword = System.getenv("FIRMA_CLAVE")?.trim() ?: ""
         }
     }
     buildTypes {

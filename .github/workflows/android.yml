@@ -65,6 +65,10 @@ jobs:
         run: |
           set -e
           if [ -z "$FIRMA_CLAVE" ]; then echo "::error::Falta el secreto ANDROID_FIRMA_CLAVE (Settings › Secrets and variables › Actions)"; exit 1; fi
+          # Quita espacios y saltos de línea al principio y al final (al escribirla en GitHub es fácil pulsar Intro sin querer).
+          FIRMA_CLAVE="$(printf '%s' "$FIRMA_CLAVE" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"; export FIRMA_CLAVE
+          case "$FIRMA_CLAVE" in *$'\n'*) echo "::error::La contraseña de ANDROID_FIRMA_CLAVE tiene varias líneas. Ponla en una sola línea."; exit 1;; esac
+          if printf '%s' "$FIRMA_CLAVE" | LC_ALL=C grep -q '[^!-~]'; then echo "::error::La contraseña de ANDROID_FIRMA_CLAVE solo puede llevar letras sin tilde (ni ñ), números y signos normales, sin espacios. Cámbiala en Settings › Secrets and variables › Actions."; exit 1; fi
           if [ ${#FIRMA_CLAVE} -lt 12 ]; then echo "::error::La contraseña de ANDROID_FIRMA_CLAVE tiene que tener al menos 12 caracteres"; exit 1; fi
           # La contraseña antigua (publicada por error) se lee del historial, commit 3466fb2, para no volver a escribirla aquí.
           git fetch -q --depth=1 origin 3466fb2b2a2981317735aaa9e66de84051685a9b

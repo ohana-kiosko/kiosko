@@ -8,12 +8,30 @@ on:
     branches: [main]
     paths: ['android/**', '.github/workflows/android.yml']
   workflow_dispatch: {}
+  # Cada 3 días: solo abre la firma guardada para que la caché de Actions no la borre por no usarse (la borra a los 7 días).
+  schedule:
+    - cron: '23 3 */3 * *'
 
 permissions:
   contents: write
 
 jobs:
+  mantener-firma:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Abrir la firma guardada (la mantiene viva en la caché)
+        id: f
+        uses: actions/cache/restore@v4
+        with:
+          path: android/app/firma.jks
+          key: firma-kiosko-v2
+      - name: Resultado
+        run: |
+          if [ "${{ steps.f.outputs.cache-hit }}" = "true" ]; then echo "Firma guardada: OK"; else echo "::warning::No se encontró la firma guardada (firma-kiosko-v2)"; fi
+
   compilar:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,24 +43,57 @@ jobs:
         with:
           gradle-version: '8.14.3'
       # La misma firma en cada versión para poder actualizar la app sin desinstalarla (desinstalar borra lo guardado en la
-      # tablet). Se guarda en la caché privada de Actions del repositorio; nunca va en el código. Dueño, 21 nov 2026.
-      - name: Firma guardada
-        uses: actions/cache@v4
+      # tablet). La llave (firma.jks) solo está en la caché privada de Actions del repositorio; nunca va en el código.
+      # 1 dic 2026 (aviso de GitGuardian): la contraseña de la llave estaba escrita en el código. Ahora está en el secreto
+      # ANDROID_FIRMA_CLAVE. La primera vez se le cambia la contraseña a la llave de siempre (firma-kiosko-v1 → v2): la llave
+      # y la huella del certificado son las mismas, así que la app se sigue actualizando encima sin desinstalar.
+      - name: Firma guardada (contraseña nueva)
+        id: f2
+        uses: actions/cache/restore@v4
+        with:
+          path: android/app/firma.jks
+          key: firma-kiosko-v2
+      - name: Firma guardada (contraseña antigua, solo la primera vez)
+        if: steps.f2.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
         with:
           path: android/app/firma.jks
           key: firma-kiosko-v1
       - name: Firma e icono
         env:
-          FIRMA: ${{ secrets.ANDROID_FIRMA_B64 }}
+          FIRMA_CLAVE: ${{ secrets.ANDROID_FIRMA_CLAVE }}
         run: |
-          # Firma fija guardada como secreto del repositorio (ANDROID_FIRMA_B64). Sin ella se crea una
-          # provisional: sirve para probar, pero cada versión nueva obliga a desinstalar la anterior.
-          if [ -n "$FIRMA" ]; then echo "$FIRMA" | base64 -d > android/app/firma.jks
-          elif [ -s android/app/firma.jks ]; then echo "Firma guardada de la versión anterior"
-          else keytool -genkeypair -keystore android/app/firma.jks -storetype PKCS12 -alias kiosko -keyalg RSA -keysize 2048 -validity 15000 -storepass ohana-kiosko -keypass ohana-kiosko -dname "CN=Kiosko Ohana"; echo "::warning::Firma provisional"; fi
+          set -e
+          if [ -z "$FIRMA_CLAVE" ]; then echo "::error::Falta el secreto ANDROID_FIRMA_CLAVE (Settings › Secrets and variables › Actions)"; exit 1; fi
+          if [ ${#FIRMA_CLAVE} -lt 12 ]; then echo "::error::La contraseña de ANDROID_FIRMA_CLAVE tiene que tener al menos 12 caracteres"; exit 1; fi
+          # La contraseña antigua (publicada por error) se lee del historial, commit 3466fb2, para no volver a escribirla aquí.
+          git fetch -q --depth=1 origin 3466fb2b2a2981317735aaa9e66de84051685a9b
+          ANTIGUA="$(git show 3466fb2b2a2981317735aaa9e66de84051685a9b:android/app/build.gradle.kts | sed -n 's/.*storePassword = "\(.*\)".*/\1/p')"
+          export ANTIGUA
+          if [ -n "$ANTIGUA" ] && [ "$FIRMA_CLAVE" = "$ANTIGUA" ]; then echo "::error::ANDROID_FIRMA_CLAVE es la contraseña antigua, que está publicada. Pon una nueva."; exit 1; fi
+          F=android/app/firma.jks
+          # Nunca se crea una llave nueva aquí: con otra llave la tablet tendría que desinstalar la app y perdería sus datos.
+          if [ ! -s "$F" ]; then echo "::error::No está la llave guardada (caché firma-kiosko-v2/v1). No se crea otra para no obligar a desinstalar."; exit 1; fi
+          if keytool -list -keystore "$F" -storetype PKCS12 -storepass:env FIRMA_CLAVE >/dev/null 2>&1; then
+            echo "La llave ya tiene la contraseña nueva."
+          else
+            # Cambio único de contraseña (de la antigua a la nueva). Después de esto la llave ya no usa la antigua.
+            keytool -importkeystore -noprompt -srckeystore "$F" -srcstoretype PKCS12 -srcstorepass:env ANTIGUA \
+              -destkeystore nueva.jks -deststoretype PKCS12 -deststorepass:env FIRMA_CLAVE -destkeypass:env FIRMA_CLAVE
+            mv nueva.jks "$F"
+            echo "Contraseña de la llave cambiada (la llave es la misma)."
+          fi
+          unset ANTIGUA
+          keytool -list -v -keystore "$F" -storetype PKCS12 -storepass:env FIRMA_CLAVE | grep -m1 'SHA256:' | sed 's/^/Huella de la llave: /'
           printf 'android.useAndroidX=true\norg.gradle.jvmargs=-Xmx3g\n' > android/gradle.properties
           mkdir -p android/app/src/main/res/mipmap-xxxhdpi
           cp icon-192.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+      - name: Guardar la llave con la contraseña nueva
+        if: steps.f2.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: android/app/firma.jks
+          key: firma-kiosko-v2
       # SDK de las tablets KOZEN (la del kiosko es una Nebullar P18): impresora y cajón. No se guarda en el repositorio;
       # se baja del plugin público kozen_printer (classes-2.1.17.jar) y se comprueba su huella. Dueño, 25 nov 2026.
       - name: SDK de la tablet Kozen
@@ -52,7 +103,17 @@ jobs:
           echo "57fdff2c497d93d76bf1515c74e8cf0582b5bc81f685e1736a5e3f150aceb5b6  android/app/libs/kozen-sdk.jar" | sha256sum -c -
       - name: Compilar
         working-directory: android
+        env:
+          FIRMA_CLAVE: ${{ secrets.ANDROID_FIRMA_CLAVE }}
         run: gradle assembleRelease --stacktrace
+      # La app nueva tiene que estar firmada con la misma llave que la que ya está en la tablet (huella del certificado de la
+      # versión 1.13, que es pública). Si no coincide, no se publica: no se podría instalar encima.
+      - name: Comprobar la firma
+        run: |
+          AS=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          H=$("$AS" verify --print-certs android/app/build/outputs/apk/release/app-release.apk | grep -m1 'SHA-256 digest' | awk '{print $NF}')
+          echo "Huella del APK: $H"
+          [ "$H" = "e4e28645747cc57265d76b1c4ccd0fb35110337cfceb9ad235cbd437953d4a68" ] || { echo "::error::El APK no está firmado con la llave de siempre"; exit 1; }
       - name: Publicar para descargar
         env:
           GH_TOKEN: ${{ github.token }}

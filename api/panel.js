@@ -14,7 +14,8 @@
 //   POST {a:'subir', datos}            (cabecera x-tok de la tablet)  -> guarda estado.json
 //   GET  ?a=config                     (tablet o dueño)               -> config.json
 //   GET  ?a=todo                       (dueño)                        -> {estado, config}
-//   POST {a:'config', config}          (dueño)                        -> guarda config.json
+//   POST {a:'config', config}          (dueño)                        -> guarda config.json (sin tocar pedAjuste ni provProd)
+//   POST {a:'pedido', aj, pp}          (dueño o tablet)               -> cambia los ajustes del pedido
 //   GET  ?a=salud                      (sin clave)                    -> comprueba que el almacén lee y escribe
 //   POST {a:'diag', datos}             (tablet)                       -> diagnóstico de impresora y cajón (kiosko/diag.json)
 //   GET  ?a=diag                       (sin clave)                    -> lo lee Claude: solo datos del aparato (USB, puertos, apps), sin ventas
@@ -305,6 +306,27 @@ module.exports = async (req, res) => {
       await escribir('kiosko/diag.json', d);
       return res.status(200).json({ ok: true });
     }
+    // Ajustes del pedido (2 dic 2026): los cambian el dueño desde el móvil y el administrador desde la tablet, y los dos ven lo mismo.
+    // aj = {«nm:producto»: {q, pv} | null (borrar)}, pp = {clave del almacén: proveedor | null}. Se mezclan con lo que ya hay.
+    if (b.a === 'pedido' && (q === 'dueno' || q === 'tpv')) {
+      const aj = b.aj && typeof b.aj === 'object' ? b.aj : {}, pp = b.pp && typeof b.pp === 'object' ? b.pp : {};
+      if (JSON.stringify(b).length > 60000) return res.status(413).json({ error: 'Demasiados datos' });
+      const c = (await leer('kiosko/config.json')) || {}, ahora = Date.now();
+      c.pedAjuste = c.pedAjuste && typeof c.pedAjuste === 'object' ? c.pedAjuste : {};
+      c.provProd = c.provProd && typeof c.provProd === 'object' ? c.provProd : {};
+      Object.entries(aj).forEach(([k, v]) => {
+        k = String(k).slice(0, 120); if (!k) return;
+        if (!v || typeof v !== 'object') { delete c.pedAjuste[k]; return; }
+        const x = { t: ahora, por: q };
+        if ('q' in v) x.q = v.q === null ? null : String(v.q).slice(0, 80);
+        if (v.pv) x.pv = String(v.pv).slice(0, 60);
+        if ('q' in x || x.pv) c.pedAjuste[k] = x; else delete c.pedAjuste[k];
+      });
+      Object.entries(pp).forEach(([k, v]) => { k = String(k).slice(0, 80); if (!k) return; if (v) c.provProd[k] = String(v).slice(0, 60); else delete c.provProd[k]; });
+      c.t = ahora;
+      await escribir('kiosko/config.json', c);
+      return res.status(200).json({ ok: true, t: c.t, pedAjuste: c.pedAjuste, provProd: c.provProd });
+    }
     if (b.a === 'config' && q === 'dueno') {
       const c = b.config;
       if (!c || typeof c !== 'object' || !Array.isArray(c.camareros)) return res.status(400).json({ error: 'Datos no válidos' });
@@ -320,6 +342,9 @@ module.exports = async (req, res) => {
         else if (!x.cm && prev && prev.cm) x.cm = prev.cm;
         delete x.nuevaClave; delete x.quitaClave;
       });
+      // Los ajustes del pedido se guardan aparte (a:'pedido'); aquí se conservan los del servidor para no pisar lo que haya cambiado la tablet.
+      if (antes.pedAjuste) c.pedAjuste = antes.pedAjuste; else delete c.pedAjuste;
+      if (antes.provProd) c.provProd = antes.provProd; else delete c.provProd;
       if (c.horario != null && !Array.isArray(c.horario)) delete c.horario;
       c.t = Date.now();
       await escribir('kiosko/config.json', c);

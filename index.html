@@ -579,7 +579,7 @@ function drawNet(){online=navigator.onLine!==false;$('#netbox').innerHTML=netHTM
 addEventListener('online',drawNet);addEventListener('offline',drawNet);
 const logCobro=(amt,how,who,acc)=>{cajaAbierta();panelSucio=true;COBROS.push({t:Date.now(),acc,amt,how,who:who.nm});if(!online){queued++;drawNet()}};
 
-function rankHTML(title){const by={};COBROS.forEach(c=>{by[c.who]=by[c.who]||{n:0,i:0};by[c.who].n++;by[c.who].i+=c.amt});const rows=Object.entries(by).sort((a,b)=>b[1].i-a[1].i);const mx=Math.max(1,...rows.map(r=>r[1].i));
+function rankHTML(title){const by={};COBROS.forEach(c=>{by[c.who]=by[c.who]||{n:0,i:0};if(!c.anula)by[c.who].n++;by[c.who].i+=c.amt});const rows=Object.entries(by).sort((a,b)=>b[1].i-a[1].i);const mx=Math.max(1,...rows.map(r=>r[1].i));
  return `<section class="card"><h2>${title}</h2><div class="bd"><div class="bars" style="display:flex;flex-direction:column;gap:12px">${rows.map(([w,v],i)=>`<div style="display:grid;grid-template-columns:110px 1fr 200px;gap:12px;align-items:center;font-size:14px"><b>${i===0?'🥇 ':''}${esc(w)}</b><div style="background:#EEEAE2;border-radius:7px"><div style="height:16px;border-radius:7px;background:var(--accent);width:${v.i/mx*100}%"></div></div><span style="text-align:right;font-variant-numeric:tabular-nums"><b>${eur(v.i)}</b> · ${v.n} cobros</span></div>`).join('')||'<span class="muted">Todavía no hay cobros.</span>'}</div><div class="muted" style="font-size:13px;margin-top:10px">Cada cobro se hace con la clave de quien cobra, así que aquí cuenta lo que ha cobrado cada uno.</div></div></section>`}
 const V={},A={};
 /* ---------- Clientes fieles, vales y promociones ---------- */
@@ -935,8 +935,10 @@ function finish(how,who){
   const a=ACC[cur];const tot=accTotal(cur);const h=new Date().getHours();const pend=tot-a.paid;
   sendComanda(cur);
   const tkL=Object.keys(a.items).map(k=>{const n=a.items[k]-(a.billed[k]||0);const m=prod(k);return n>0&&m?[n,m.nm,m.p*n]:null}).filter(Boolean);
-  Object.keys(a.items).forEach(k=>{const n=a.items[k]-(a.billed[k]||0);if(n<=0)return;const m=prod(k);m.r.forEach(([s,q])=>STOCK[s].a=Math.max(0,STOCK[s].a-q*n));SALES.push([h,k,n,m.p*n,a.parts.length?'Por partes':how])});
+  const vid=nextTicket;/* nº de venta = nº de ticket: une las líneas vendidas y sus cobros, para poder corregirla después (2 dic 2026) */
+  Object.keys(a.items).forEach(k=>{const n=a.items[k]-(a.billed[k]||0);if(n<=0)return;const m=prod(k);m.r.forEach(([s,q])=>STOCK[s].a=Math.max(0,STOCK[s].a-q*n));SALES.push([h,k,n,m.p*n,a.parts.length?'Por partes':how,vid])});
   if(how!=='Por partes'){a.parts.push({i:pend,how,who:who.nm});logCobro(pend,how,who,cur)}
+  COBROS.forEach(c=>{if(c.acc===cur&&c.vid==null&&c.t>=(a.opened||0)-1)c.vid=vid});
   const nParts=a.parts.length;let fid='';
   if(a.cli){const before=a.cli.k;a.cli.k=Math.round((a.cli.k+pend)*100)/100;const n=Math.floor(a.cli.k/RULES.kioskoCada)-Math.floor(before/RULES.kioskoCada);for(let i=0;i<n;i++){const v=makeVale('alquiler',a.cli.nm,`Kiosko · ${eur(RULES.kioskoCada)} gastados`);fid+=` 🎁 ¡${a.cli.nm} ha llegado a ${eur(Math.floor(a.cli.k/RULES.kioskoCada)*RULES.kioskoCada)}! Vale ${v.code}: 1 h de alquiler en cualquier escuela.`}}
   tpvMsg=`${cur} cobrada: ${eur(tot)}${nParts>1?' en '+nParts+' partes':' · '+how.toLowerCase()}. Cobró ${who.nm}. Ticket nº ${nextTicket}.${online?'':' Guardado en la pantalla: se enviará al volver el wifi.'}${fid}`;
@@ -1129,6 +1131,54 @@ function retiradaEfectivo(){
       tpvMsg='Retirada apuntada: '+eur(v)+' ('+who.nm+'). Se descuenta al cerrar la caja.';marcaPanel(true);render()})}}
 function cajaAbierta(){if(!CAJA||!CAJA.abierta)CAJA={abierta:true,desde:Date.now(),fondo:+((CAJA&&CAJA.deja)||0),por:(user&&user.nm)||'—',auto:true};return CAJA}
 const r2=x=>Math.round(x*100)/100;
+/* ---------- Ventas de esta caja: ver una a una y corregir (dueño, 2 dic 2026) ----------
+   «Necesito poder ver venta por venta y eliminar alguna venta que se haya hecho mal… aunque ya se haya cobrado».
+   Cada venta (nº de ticket) junta sus cobros (COBROS con vid) y sus líneas (SALES[5]=vid). Corregir NO borra nada: añade un cobro
+   en negativo con la misma forma de pago (para que la caja y el efectivo cuadren), quita las unidades de las líneas, devuelve
+   el almacén y deja una anotación en la caja con quién, qué y por qué. Solo el administrador. Las ventas de antes de esta versión
+   no tienen nº: se anula el cobro y se buscan sus líneas por hora, forma de pago e importe. */
+const ventaKey=c=>c.vid!=null?'v'+c.vid:'c'+(c.ref||c.t);
+function ventasCaja(){const M=new Map();COBROS.forEach(c=>{const k=ventaKey(c);let v=M.get(k);if(!v){v={k,vid:c.vid,t:c.t,acc:c.acc,cobros:[],amt:0,hows:new Set(),whos:new Set()};M.set(k,v)}
+    v.cobros.push(c);v.amt=r2(v.amt+(+c.amt||0));if(!c.anula){v.hows.add(c.how);v.whos.add(c.who)}if(c.t<v.t)v.t=c.t});
+  return [...M.values()].map(v=>{v.lineas=v.vid!=null?SALES.filter(x=>x[5]===v.vid):[];v.anulada=Math.abs(v.amt)<.005&&v.cobros.some(c=>c.anula);return v}).sort((a,b)=>b.t-a.t)}
+function ventasCajaHTML(){const V=ventasCaja();if(!V.length)return '';
+  return `<section class="card"><h2>Ventas de esta caja <span class="muted" style="font-weight:400;font-size:13px">${V.length} · toca una para verla${isAdm()?' o corregirla':''}</span></h2>
+  <div class="tw" style="max-height:340px;overflow:auto"><table><thead><tr><th>Hora</th><th>Nº</th><th>Cuenta</th><th>Cobró</th><th>Pago</th><th class="r">Importe</th><th></th></tr></thead><tbody>
+  ${V.map(v=>`<tr${v.anulada?' style="opacity:.5"':''}><td>${hhmm(v.t)}</td><td>${v.vid!=null?v.vid:'—'}</td><td>${esc(v.acc===QUICK?'Directa':String(v.acc||'—'))}</td><td>${esc([...v.whos].join(', '))}</td><td>${esc([...v.hows].join(' + '))}</td>
+   <td class="r"><b${v.anulada?' style="text-decoration:line-through"':''}>${eur(v.cobros.filter(c=>!c.anula).reduce((a,c)=>a+c.amt,0))}</b>${v.cobros.some(c=>c.anula)&&!v.anulada?`<div class="muted" style="font-size:12px">queda ${eur(v.amt)}</div>`:''}${v.anulada?'<div class="muted" style="font-size:12px">anulada</div>':''}</td>
+   <td><button class="btn sm" data-vver="${v.k}">Ver</button></td></tr>`).join('')}</tbody></table></div></section>`}
+function devuelveAlmacen(k,n){const m=prod(k);if(m&&m.r)m.r.forEach(([s,q])=>{if(STOCK[s])STOCK[s].a=Math.round(((STOCK[s].a||0)+q*n)*1e6)/1e6})}
+/* Anota en la caja y deja el cobro en negativo. how: forma de pago del cobro original; who: quien lo cobró (así cuadra lo de cada uno). */
+function descuentaCobro(v,amt,how,who,motivo,txt){if(amt<.005)return;COBROS.push({t:Date.now(),acc:v.acc,amt:-r2(amt),how,who,vid:v.vid,ref:v.vid==null?v.cobros[0].t:undefined,anula:1,por:(user&&user.nm)||'',nota:motivo||''});
+  if(txt){CAJA.notas=CAJA.notas||[];CAJA.notas.push({t:Date.now(),who:(user&&user.nm)||'',txt:txt+(motivo?' Motivo: '+motivo:''),mom:'turno'})}}
+function quitaDeCuenta(acc,k,n,imp){const a=ACC[acc];if(!a||acc===QUICK||!a.billed||!(a.billed[k]>=n))return;a.billed[k]-=n;a.items[k]=Math.max(0,(a.items[k]||0)-n);if(!a.billed[k])delete a.billed[k];if(!a.items[k])delete a.items[k];a.paid=r2(Math.max(0,(a.paid||0)-imp))}
+function verVenta(key){const v=ventasCaja().find(x=>x.k===key);if(!v)return;const adm=isAdm(),vivas=v.cobros.filter(c=>!c.anula),how0=(vivas.slice().sort((a,b)=>b.amt-a.amt)[0]||v.cobros[0]).how,who0=(vivas[0]||v.cobros[0]).who;
+  const L=v.lineas.filter(x=>x[2]>0);
+  modal(`<h2>Venta ${v.vid!=null?'nº '+v.vid:'sin número'} · ${hhmm(v.t)}</h2>
+  <p class="muted" style="margin:0">${esc(v.acc===QUICK?'Venta directa':'Cuenta '+v.acc)} · cobró ${esc([...v.whos].join(', ')||'—')} · ${esc([...v.hows].join(' + ')||'—')}</p>
+  ${L.length?`<div class="tw"><table><thead><tr><th>Producto</th><th class="r">Uds</th><th class="r">Importe</th>${adm?'<th></th>':''}</tr></thead><tbody>${L.map(x=>{const m=prod(x[1]);return `<tr><td>${esc(m?m.nm:x[1])}</td><td class="r">${x[2]}</td><td class="r">${eur(x[3])}</td>${adm?`<td><button class="btn sm" data-vq="${SALES.indexOf(x)}">Quitar 1</button></td>`:''}</tr>`}).join('')}</tbody></table></div>`
+   :(v.vid==null?'<p class="muted" style="margin:0;font-size:13px">Esta venta es de antes de poder corregirlas: no tiene los productos unidos. Si la anulas, se busca qué productos fueron por la hora, la forma de pago y el importe.</p>':'<p class="muted" style="margin:0">Ya no le quedan productos.</p>')}
+  <div style="display:flex;flex-direction:column;gap:4px;font-size:13px">${v.cobros.map(c=>`<div${c.anula?' style="color:var(--bad,#b3261e)"':''}>${hhmm(c.t)} · ${esc(c.how)} · ${eur(c.amt)}${c.anula?' · corregido por '+esc(c.por||'')+(c.nota?' («'+esc(c.nota)+'»)':''):' · '+esc(c.who)}</div>`).join('')}</div>
+  <div style="display:flex;justify-content:space-between;font-weight:700"><span>Queda en caja</span><span>${eur(v.amt)}</span></div>
+  ${adm&&v.amt>.004?`<label class="f">Motivo (queda anotado en la caja)<input class="inp" id="vmot" maxlength="200" placeholder="Ej.: estaba apuntada también en la cuenta 3 · caña de prueba del ticket"></label>
+   <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between"><button class="btn" data-close>Cerrar</button><button class="btn" id="vanul" style="border-color:var(--bad,#b3261e);color:var(--bad,#b3261e)">Anular la venta entera (${eur(v.amt)})</button></div>`
+   :`<div style="display:flex;justify-content:flex-end"><button class="btn" data-close>Cerrar</button></div>${!adm?'<p class="muted" style="font-size:12.5px;margin:0">Para corregir una venta tiene que entrar el administrador.</p>':''}`}`);
+  const mot=()=>(($('#vmot')||{}).value||'').trim();
+  $$('[data-vq]').forEach(b=>b.onclick=()=>{const x=SALES[+b.dataset.vq];if(!x||x[2]<1)return;const m=prod(x[1]),pu=r2(x[3]/x[2]);
+    x[2]-=1;x[3]=r2(x[3]-pu);devuelveAlmacen(x[1],1);quitaDeCuenta(v.acc,x[1],1,pu);
+    descuentaCobro(v,Math.min(pu,Math.max(0,v.amt)),how0,who0,mot(),`Quitado 1 ${m?m.nm:x[1]} (${eur(pu)}) de la venta ${v.vid!=null?'nº '+v.vid:'de las '+hhmm(v.t)}.`);
+    if(x[2]<=0)SALES.splice(SALES.indexOf(x),1);guardar();marcaPanel(true);render();verVenta(key)});
+  const an=$('#vanul');if(an)an.onclick=()=>{if(an.dataset.ok!=='1'){an.dataset.ok='1';an.textContent='¿Seguro? Toca otra vez para anular';return}
+    let L2=v.lineas;
+    if(v.vid==null){/* venta antigua: sus líneas por hora, forma de pago e importe */
+      const c=v.cobros[0],hh=new Date(c.t).getHours(),cand=SALES.filter(x=>x[5]==null&&x[0]===hh&&x[4]===c.how);
+      L2=Math.abs(cand.reduce((a,x)=>a+x[3],0)-v.amt)<.005?cand:(()=>{const u=cand.find(x=>Math.abs(x[3]-v.amt)<.005);return u?[u]:[]})()}
+    L2.forEach(x=>{if(x[2]>0){devuelveAlmacen(x[1],x[2]);quitaDeCuenta(v.acc,x[1],x[2],x[3])}const i=SALES.indexOf(x);if(i>=0)SALES.splice(i,1)});
+    /* un cobro en negativo por cada forma de pago, por lo que quede de cada una */
+    const porHow={};v.cobros.forEach(c=>{porHow[c.how]=r2((porHow[c.how]||0)+c.amt)});
+    Object.entries(porHow).forEach(([h,amt])=>{if(amt>.004){const w=(v.cobros.find(c=>c.how===h&&!c.anula)||{}).who||who0;descuentaCobro(v,amt,h,w,mot(),'')}});
+    CAJA.notas=CAJA.notas||[];CAJA.notas.push({t:Date.now(),who:(user&&user.nm)||'',txt:`Anulada la venta ${v.vid!=null?'nº '+v.vid:'de las '+hhmm(v.t)} (${eur(v.amt)}, ${[...v.hows].join(' + ')}).`+(L2.length?'':' No se encontraron sus productos: el almacén no se ha tocado.')+(mot()?' Motivo: '+mot():''),mom:'turno'});
+    guardar();marcaPanel(true);closeModal();render();tpvMsg='Venta anulada. Ya no cuenta en la caja.';}}
 const cobradoPor=re=>r2(COBROS.filter(c=>re.test(c.how)).reduce((a,c)=>a+c.amt,0));
 const cuandoTxt=t=>{const d=new Date(t),hoy=new Date();return (d.toDateString()===hoy.toDateString()?'hoy':dmy(t))+' a las '+hhmm(t)};
 function contadoCaja(){const tot=$('#ctotal')&&$('#ctotal').value!==''?parseFloat($('#ctotal').value):NaN;if(!isNaN(tot))return tot;const any=Object.values(conteo).some(x=>x!==''&&x!=null);return any?r2(DEN.reduce((a,[l,v],i)=>a+v*(+conteo[i]||0),0)):NaN}
@@ -1168,6 +1218,7 @@ V.cierre=()=>{
   return `<div class="status">Caja abierta ${cuandoTxt(CAJA.desde)} por <b>${esc(CAJA.por)}</b> con ${eur(CAJA.fondo)} de fondo${CAJA.auto?' (se abrió sola al primer cobro)':''}. <button class="btn sm" id="cfondoedit">Cambiar fondo</button></div>
   <div class="kpis"><div class="kpi"><div class="l">Cobrado</div><div class="v">${eur(tot)}</div></div><div class="kpi"><div class="l">Efectivo</div><div class="v">${eur(ef)}</div></div><div class="kpi"><div class="l">Tarjeta (datáfono y tablet)</div><div class="v">${eur(tj)}</div></div><div class="kpi"><div class="l">Otros</div><div class="v">${eur(ot)}</div></div><div class="kpi"><div class="l">Cobros</div><div class="v">${COBROS.length}</div></div></div>
   ${pend}
+  ${ventasCajaHTML()}
   <section class="card"><h2>Anotaciones del turno <span class="muted" style="font-weight:400;font-size:13px">opcional · incidencias, descuadres, comentarios</span></h2><div class="bd" style="display:flex;flex-direction:column;gap:10px">
     ${notasHTML(notasCaja(CAJA),'Todavía no hay anotaciones en esta caja.')}
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end"><label class="f" style="flex:1 1 260px">Nueva anotación<input class="inp" id="cnotaT" maxlength="300" placeholder="Ej.: un cliente pagó 20 € y se le devolvió de 50"></label><button class="btn pri" id="cnotaok">Añadir</button></div></div></section>
@@ -1195,6 +1246,7 @@ V.cierre=()=>{
   </div></section></div>`;
 };
 A.cierre=()=>{
+  $$('[data-vver]').forEach(b=>b.onclick=()=>verVenta(b.dataset.vver));
   /* Dueño, 20 nov 2026: borrar de golpe las cuentas sin cobrar que eran pruebas. */
   if($('#delpend'))$('#delpend').onclick=()=>{const b=$('#delpend');if(b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='Pulsa otra vez: se borran todas las cuentas sin cobrar';return}
     ACCS.filter(n=>n!==QUICK&&ACC[n]&&['due','part'].includes(accState(n))).forEach(n=>{ACCS=ACCS.filter(x=>x!==n);delete ACC[n]});

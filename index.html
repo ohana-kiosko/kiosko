@@ -1193,6 +1193,22 @@ function resumenCierreTxt(r){const x=r[7]||{},R='-'.repeat(PRN.col),cu=d=>Math.a
   lineaLR('CAMBIO QUE SE DEJA',eur(x.deja||0)),lineaLR('EFECTIVO AL SOBRE',x.retirado==null?'-':eur(x.retirado))]).concat(x.retDurante?[lineaLR('TOTAL RETIRADO',eur((x.retirado||0)+x.retDurante))].concat((x.retiradas||[]).map(y=>plano(' '+hhmm(y.t)+' '+y.who+': '+eur(y.amt)+(y.nota?' ('+y.nota+')':'')))):[]).concat(['='.repeat(PRN.col)])
   .concat(notasCaja(x).length?['','ANOTACIONES'].concat(notasCaja(x).map(n=>plano('- '+(MOM_TXT[n.mom]||'')+(n.t?' '+hhmm(n.t):'')+(n.who?' ('+n.who+')':'')+': '+n.txt))):[]).concat(['','Firma de quien cierra:','','',' '+'_'.repeat(Math.max(10,PRN.col-2)),''])}
 function imprimirResumen(r){if(!r)return;const L=resumenCierreTxt(r);if(PRN.modo==='navegador')imprimirHTML(L.join('\n'));else enviar(ESC.ini+L.join('\n')+ESC.corte)}
+/* Eliminar una caja de pruebas (dueño, 2 dic 2026: «voy a estar haciendo pruebas y no quiero que se abra una caja y que contabilice
+   como que ha entrado… eliminar la caja de un día y volver a abrirla»). Solo el administrador.
+   · Caja abierta: se borran sus ventas y cobros, lo vendido vuelve al almacén, las cuentas cobradas en ella desaparecen y la caja queda
+     cerrada con el mismo fondo con que se abrió, lista para abrirla otra vez. Las cuentas sin cobrar se quedan.
+   · Caja cerrada (Histórico): se quita del histórico y del panel. Si es la última, la caja siguiente vuelve a empezar con el fondo que tenía. */
+function eliminaCajaAbierta(){if(!esAdmin()||!(CAJA&&CAJA.abierta))return;const desde=CAJA.desde||0;
+  SALES.forEach(x=>devuelveAlmacen(x[1],+x[2]||0));
+  ACCS.slice().forEach(n=>{const a=ACC[n];if(!a||n===QUICK)return;if(a.paidAt&&a.paidAt>=desde-1){ACCS=ACCS.filter(x=>x!==n);delete ACC[n]}else if(a.paid>0&&!a.paidAt){a.paid=0;a.parts=[]}});
+  ACC[QUICK]={items:{},paid:0,parts:[],donde:'',opened:Date.now(),billed:{},hidden:false};cur=QUICK;
+  SALES=[];COBROS=[];conteo={};conteoA=Object.assign({},CAJA.billetes||{});cierreHecho=false;cierreConfirma=false;
+  CAJA={abierta:false,deja:CAJA.fondo||0,billetes:CAJA.billetes&&Object.keys(CAJA.billetes).length?CAJA.billetes:null};
+  tpvMsg='';guardar();marcaPanel(true);try{subeVivo(true)}catch(e){}render()}
+function eliminaCajaCerrada(hi){if(!esAdmin())return;const h=HIST[hi];if(!h)return;const x=h[7]||{};
+  HIST.splice(hi,1);if(cierreRes===h)cierreRes=null;
+  if(hi===0&&!(CAJA&&CAJA.abierta)){CAJA={abierta:false,deja:x.fondo||0,billetes:null};conteoA={}}
+  guardar();marcaPanel(true);render()}
 V.cierre=()=>{
   const abierta=CAJA&&CAJA.abierta;
   const pend=(()=>{const p=ACCS.filter(n=>n!==QUICK&&!ACC[n].hidden&&['due','part'].includes(accState(n)));return p.length?`<div class="note" style="font-size:14px;font-weight:600">Ojo: quedan ${p.length} cuentas sin cobrar (${eur(p.reduce((s,n)=>s+accTotal(n)-ACC[n].paid,0))}): ${p.map(esc).join(', ')}. Si cierras, siguen abiertas para la caja siguiente.<div style="margin-top:8px"><button class="btn sm" id="delpend" style="color:var(--bad);border-color:#E9A6A2">Borrar estas cuentas (eran pruebas)</button></div></div>`:''})();
@@ -1215,7 +1231,7 @@ V.cierre=()=>{
     </div></section>`;
   }
   const ef=cobradoPor(/^Efectivo/),tj=cobradoPor(/^Tarjeta/),tot=r2(COBROS.reduce((a,c)=>a+c.amt,0)),ot=r2(tot-ef-tj);
-  return `<div class="status">Caja abierta ${cuandoTxt(CAJA.desde)} por <b>${esc(CAJA.por)}</b> con ${eur(CAJA.fondo)} de fondo${CAJA.auto?' (se abrió sola al primer cobro)':''}. <button class="btn sm" id="cfondoedit">Cambiar fondo</button></div>
+  return `<div class="status">Caja abierta ${cuandoTxt(CAJA.desde)} por <b>${esc(CAJA.por)}</b> con ${eur(CAJA.fondo)} de fondo${CAJA.auto?' (se abrió sola al primer cobro)':''}. <button class="btn sm" id="cfondoedit">Cambiar fondo</button>${esAdmin()?' <button class="btn sm" id="cdel" style="color:var(--bad);border-color:#E9A6A2">Eliminar esta caja (pruebas)</button>':''}</div>
   <div class="kpis"><div class="kpi"><div class="l">Cobrado</div><div class="v">${eur(tot)}</div></div><div class="kpi"><div class="l">Efectivo</div><div class="v">${eur(ef)}</div></div><div class="kpi"><div class="l">Tarjeta (datáfono y tablet)</div><div class="v">${eur(tj)}</div></div><div class="kpi"><div class="l">Otros</div><div class="v">${eur(ot)}</div></div><div class="kpi"><div class="l">Cobros</div><div class="v">${COBROS.length}</div></div></div>
   ${pend}
   ${ventasCajaHTML()}
@@ -1273,6 +1289,8 @@ A.cierre=()=>{
   $$('[data-rden]').forEach(x=>x.oninput=()=>{retB[x.dataset.rden]=x.value;pintaSubs(retB,'data-rden');const t=sumaDen(retB);$('#cret').value=t?t.toFixed(2):'';sobre()});sobre();
   $('#tjb').oninput=e=>{const v=parseFloat(e.target.value);$('#tjd').innerHTML=isNaN(v)?`Debería coincidir con ${eur(tj)}.`:Math.abs(v-tj)<.005?'<span class="pill p-ok">Coincide</span>':`<span class="pill p-warn">Diferencia de ${eur(v-tj)}</span>`};
   if($('#cretira'))$('#cretira').onclick=()=>retiradaEfectivo();
+  if($('#cdel'))$('#cdel').onclick=()=>{const b=$('#cdel');if(b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='Pulsa otra vez: se borra la caja y todo lo cobrado en ella';setTimeout(()=>{const x=$('#cdel');if(x){x.dataset.ok='';x.textContent='Eliminar esta caja (pruebas)'}},6000);return}
+    eliminaCajaAbierta()};
   if($('#cnotaok'))$('#cnotaok').onclick=()=>{const t=($('#cnotaT').value||'').trim();if(!t){$('#cnotaT').focus();return}CAJA.notas=CAJA.notas||[];CAJA.notas.push({t:Date.now(),who:(user&&user.nm)||'',txt:t,mom:'turno'});guardar();marcaPanel(true);render()};
   $('#cfondoedit').onclick=()=>{const box=$('#cfondoedit').parentNode;box.innerHTML=`Fondo al abrir: <input class="inp" id="cfnew" type="number" step="0.01" min="0" style="width:120px;display:inline-block" value="${CAJA.fondo}"> <button class="btn sm pri" id="cfok">Guardar</button>`;$('#cfok').onclick=()=>{const f=parseFloat($('#cfnew').value);if(!isNaN(f))CAJA.fondo=r2(f);render()}};
   $('#cerrar').onclick=()=>{
@@ -1602,11 +1620,12 @@ V.historico=()=>{
   <section class="card" style="flex:1 1 340px"><h2>Ventas por producto · hoy</h2><div class="tw"><table><thead><tr><th>Producto</th><th class="r">Uds.</th><th class="r">Importe</th></tr></thead><tbody>${rows.map(([k,v])=>`<tr><td>${prod(k).nm}</td><td class="r">${v.u}</td><td class="r">${eur(v.i)}</td></tr>`).join('')}</tbody></table></div></section></div>
   ${rankHTML("Ventas por camarero · hoy")}
   <section class="card"><h2>Cajas cerradas</h2><div class="tw"><table><thead><tr><th>Día</th><th>Cerró</th><th class="r">Ventas</th><th class="r">Datáfono</th><th class="r">Al sobre</th><th class="r">Cambio que deja</th><th class="r">Descuadre</th><th>Anotaciones</th><th></th></tr></thead><tbody>
-  ${HIST.map((h,hi)=>`<tr><td>${h[0]}</td><td>${esc(h[1])}</td><td class="r">${eur(h[2])}</td><td class="r">${h[7]&&h[7].datafono!=null?eur(h[7].datafono):'—'}</td><td class="r">${h[7]&&h[7].retirado!=null?'<b>'+eur(h[7].retirado)+'</b>':'—'}</td><td class="r">${h[7]?eur(h[7].deja||0):'—'}</td><td class="r">${Math.abs(h[4])<.005?'<span class="pill p-ok">Cuadra</span>':`<span class="pill ${h[4]>0?'p-warn':'p-bad'}">${h[4]>0?'+':''}${eur(h[4])}</span>`}</td><td style="max-width:260px;font-size:13px">${(()=>{const L=notasCaja(h[7]);return L.length?`<span class="pill p-warn">${L.length}</span> ${esc(L[0].txt.slice(0,60))}${L[0].txt.length>60||L.length>1?'…':''}`:'<span class="muted">—</span>'})()}</td><td style="white-space:nowrap">${h[7]?`<button class="btn sm" data-hver="${hi}">Ver</button> <button class="btn sm" data-himp="${hi}">Imprimir</button>`:''}</td></tr>`).join('')}
+  ${HIST.map((h,hi)=>`<tr><td>${h[0]}</td><td>${esc(h[1])}</td><td class="r">${eur(h[2])}</td><td class="r">${h[7]&&h[7].datafono!=null?eur(h[7].datafono):'—'}</td><td class="r">${h[7]&&h[7].retirado!=null?'<b>'+eur(h[7].retirado)+'</b>':'—'}</td><td class="r">${h[7]?eur(h[7].deja||0):'—'}</td><td class="r">${Math.abs(h[4])<.005?'<span class="pill p-ok">Cuadra</span>':`<span class="pill ${h[4]>0?'p-warn':'p-bad'}">${h[4]>0?'+':''}${eur(h[4])}</span>`}</td><td style="max-width:260px;font-size:13px">${(()=>{const L=notasCaja(h[7]);return L.length?`<span class="pill p-warn">${L.length}</span> ${esc(L[0].txt.slice(0,60))}${L[0].txt.length>60||L.length>1?'…':''}`:'<span class="muted">—</span>'})()}</td><td style="white-space:nowrap">${h[7]?`<button class="btn sm" data-hver="${hi}">Ver</button> <button class="btn sm" data-himp="${hi}">Imprimir</button>`:''}${esAdmin()?` <button class="btn sm" data-hdel="${hi}" style="color:var(--bad);border-color:#E9A6A2">Eliminar</button>`:''}</td></tr>`).join('')}
   </tbody></table></div></section>`;
 };
 
-A.historico=()=>{$$('[data-himp]').forEach(b=>b.onclick=()=>imprimirResumen(HIST[+b.dataset.himp]));$$('[data-hver]').forEach(b=>b.onclick=()=>verCierreTab(+b.dataset.hver))};
+A.historico=()=>{$$('[data-himp]').forEach(b=>b.onclick=()=>imprimirResumen(HIST[+b.dataset.himp]));
+  $$('[data-hdel]').forEach(b=>b.onclick=()=>{if(b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='¿Seguro? Pulsa otra vez';setTimeout(()=>{b.dataset.ok='';b.textContent='Eliminar'},6000);return}eliminaCajaCerrada(+b.dataset.hdel)});$$('[data-hver]').forEach(b=>b.onclick=()=>verCierreTab(+b.dataset.hver))};
 /* Ver un cierre del Histórico con sus anotaciones; el administrador puede añadir una anotación después (queda guardada con esa caja). */
 function verCierreTab(hi){const h=HIST[hi];if(!h)return;const x=h[7]||{};
   modal(`<h2>Caja ${esc(h[0])}</h2>

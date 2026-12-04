@@ -535,7 +535,11 @@ const CATICON={'Cervezas':'media','Sin alcohol':'refresco','Vinos y licores':'vi
 const QUICK='Venta rápida';
 const mins=m=>Date.now()-m*60e3;
 let ACCS=[QUICK];let ACC={};
-function newAcc(name,donde,items,opts={}){ACCS.push(name);ACC[name]=Object.assign({items:items||{},paid:0,parts:[],donde:donde||'',opened:Date.now(),billed:{},hidden:false},opts)}
+/* 4 dic 2026: una cuenta salía repetida en la lista. Al abrir una con un nombre ya usado se le ponía « (2)»; la tercera vez « (2)» ya existía,
+   se metía otra vez en la lista y salían dos tarjetas de la misma cuenta. Ahora el nombre nunca se repite y las cuentas viejas ya cerradas
+   (cobradas en una caja anterior) dejan libre su nombre. */
+function nombreLibre(nm){const v=ACC[nm];if(v&&v.hidden&&nm!==QUICK){ACCS=ACCS.filter(x=>x!==nm);delete ACC[nm]}if(!ACC[nm])return nm;let i=2;while(ACC[nm+' ('+i+')']&&!ACC[nm+' ('+i+')'].hidden)i++;const n2=nm+' ('+i+')';if(ACC[n2]){ACCS=ACCS.filter(x=>x!==n2);delete ACC[n2]}return n2}
+function newAcc(name,donde,items,opts={}){if(!ACCS.includes(name))ACCS.push(name);ACC[name]=Object.assign({items:items||{},paid:0,parts:[],donde:donde||'',opened:Date.now(),billed:{},hidden:false},opts)}
 ACC[QUICK]={items:{},paid:0,parts:[],donde:'',opened:Date.now(),billed:{},hidden:false};
 const FAV='★ Lo que más sale';
 /* En el programa real esta lista sale sola de las ventas; aquí, la de un día normal */
@@ -928,7 +932,7 @@ function openAcc(move){
   $$('[data-dz]').forEach(b=>b.onclick=()=>{$('#adonde').value=b.dataset.dz+' ';$('#adonde').focus()});
   const moveTo=name=>{const q=ACC[QUICK].items;Object.keys(q).forEach(k=>ACC[name].items[k]=(ACC[name].items[k]||0)+q[k]);ACC[QUICK].items={}};
   $$('[data-join]').forEach(b=>b.onclick=()=>{moveTo(b.dataset.join);cur=b.dataset.join;tpvMsg='Añadido a la cuenta de '+b.dataset.join+'.';closeModal();render()});
-  $('#aok').onclick=()=>{let nm=$('#anm').value.trim();if(!nm){$('#anm').focus();return}if(ACC[nm])nm=nm+' (2)';newAcc(nm,$('#adonde').value.trim(),{});if(move)moveTo(nm);cur=nm;accFilter='todas';tpvMsg=move?'Cuenta abierta a nombre de '+nm+'.':'';closeModal();render()};
+  $('#aok').onclick=()=>{let nm=$('#anm').value.trim();if(!nm){$('#anm').focus();return}nm=nombreLibre(nm);newAcc(nm,$('#adonde').value.trim(),{});if(move)moveTo(nm);cur=nm;accFilter='todas';tpvMsg=move?'Cuenta abierta a nombre de '+nm+'.':'';closeModal();render()};
 }
 function sendComanda(acc){const a=ACC[acc];const l=MENU.filter(m=>m.k&&a.items[m.id]-(a.billed[m.id]||0)-(a.sent?.[m.id]||0)>0).map(m=>[a.items[m.id]-(a.billed[m.id]||0)-(a.sent?.[m.id]||0),m.nm,m.id]);if(!l.length)return;a.sent=a.sent||{};l.forEach(x=>a.sent[x[2]]=(a.sent[x[2]]||0)+x[0]);const c={n:nextCom++,acc,t:Date.now(),l:l.map(x=>[x[0],x[1]]),done:false};COMANDAS.unshift(c);imprimirComanda(c)}
 function finish(how,who){
@@ -1231,7 +1235,7 @@ V.cierre=()=>{
     </div></section>`;
   }
   const ef=cobradoPor(/^Efectivo/),tj=cobradoPor(/^Tarjeta/),tot=r2(COBROS.reduce((a,c)=>a+c.amt,0)),ot=r2(tot-ef-tj);
-  return `<div class="status">Caja abierta ${cuandoTxt(CAJA.desde)} por <b>${esc(CAJA.por)}</b> con ${eur(CAJA.fondo)} de fondo${CAJA.auto?' (se abrió sola al primer cobro)':''}. <button class="btn sm" id="cfondoedit">Cambiar fondo</button>${esAdmin()?' <button class="btn sm" id="cdel" style="color:var(--bad);border-color:#E9A6A2">Eliminar esta caja (pruebas)</button>':''}</div>
+  return `<div class="status">Caja abierta ${cuandoTxt(CAJA.desde)} por <b>${esc(CAJA.por)}</b> con ${eur(CAJA.fondo)} de fondo${CAJA.auto?' (se abrió sola al primer cobro)':''}. <button class="btn sm pri" id="cfondoadd">Añadir cambio</button> <button class="btn sm" id="cfondoedit">Cambiar fondo</button>${esAdmin()?' <button class="btn sm" id="cdel" style="color:var(--bad);border-color:#E9A6A2">Eliminar esta caja (pruebas)</button>':''}</div>
   <div class="kpis"><div class="kpi"><div class="l">Cobrado</div><div class="v">${eur(tot)}</div></div><div class="kpi"><div class="l">Efectivo</div><div class="v">${eur(ef)}</div></div><div class="kpi"><div class="l">Tarjeta (datáfono y tablet)</div><div class="v">${eur(tj)}</div></div><div class="kpi"><div class="l">Otros</div><div class="v">${eur(ot)}</div></div><div class="kpi"><div class="l">Cobros</div><div class="v">${COBROS.length}</div></div></div>
   ${pend}
   ${ventasCajaHTML()}
@@ -1289,6 +1293,22 @@ A.cierre=()=>{
   $$('[data-rden]').forEach(x=>x.oninput=()=>{retB[x.dataset.rden]=x.value;pintaSubs(retB,'data-rden');const t=sumaDen(retB);$('#cret').value=t?t.toFixed(2):'';sobre()});sobre();
   $('#tjb').oninput=e=>{const v=parseFloat(e.target.value);$('#tjd').innerHTML=isNaN(v)?`Debería coincidir con ${eur(tj)}.`:Math.abs(v-tj)<.005?'<span class="pill p-ok">Coincide</span>':`<span class="pill p-warn">Diferencia de ${eur(v-tj)}</span>`};
   if($('#cretira'))$('#cretira').onclick=()=>retiradaEfectivo();
+  /* Dueño, 4 dic 2026: «¿podemos hacer que sume?». Añadir cambio al fondo con la caja abierta: se cuentan los billetes y monedas
+     que se meten y se SUMAN al fondo (no lo sustituyen). Queda una anotación en la caja con quién, cuánto y qué billetes. */
+  if($('#cfondoadd'))$('#cfondoadd').onclick=()=>{const ad={};
+    modal(`<h2>Añadir cambio al cajón</h2><div class="muted" style="font-size:14px">Pon cuántos billetes y monedas metes. Se suman al fondo de ahora (${eur(CAJA.fondo)}).</div>
+      ${gridDen(ad,'data-aden')}
+      <label class="f">O escribe el total que añades<input class="inp" id="adtot" type="number" step="0.01" min="0" inputmode="decimal" style="font-size:22px" placeholder="0,00"></label>
+      <div class="cnttot"><span>Fondo después</span><b id="adnew">${eur(CAJA.fondo)}</b></div>
+      <div style="display:flex;gap:10px"><button class="btn big" data-close style="flex:1">Cancelar</button><button class="btn big pri" id="adok" style="flex:2">Añadir al fondo</button></div>`);
+    const val=()=>{const v=parseFloat($('#adtot').value);return isNaN(v)?0:r2(v)};const pinta=()=>{$('#adnew').textContent=eur(r2(CAJA.fondo+val()))};
+    $$('[data-aden]').forEach(x=>x.oninput=()=>{ad[x.dataset.aden]=x.value;pintaSubs(ad,'data-aden');const t=sumaDen(ad);$('#adtot').value=t?t.toFixed(2):'';pinta()});
+    $('#adtot').oninput=()=>{Object.keys(ad).forEach(k=>delete ad[k]);$$('[data-aden]').forEach(x=>x.value='');pintaSubs(ad,'data-aden');pinta()};
+    $('#adok').onclick=()=>{const v=val();if(!(v>0)){$('#adtot').focus();return}
+      const det=DEN.map(([l],i)=>+ad[i]>0?ad[i]+'×'+l:'').filter(Boolean).join(', ');
+      CAJA.fondo=r2(CAJA.fondo+v);if(sumaDen(ad)>0){CAJA.billetes=CAJA.billetes||{};DEN.forEach((x,i)=>{if(+ad[i]>0)CAJA.billetes[i]=String((+CAJA.billetes[i]||0)+(+ad[i]))})}
+      CAJA.notas=CAJA.notas||[];CAJA.notas.push({t:Date.now(),who:(user&&user.nm)||'',txt:`Añadido cambio: ${eur(v)}${det?' ('+det+')':''}. Fondo: ${eur(CAJA.fondo)}.`,mom:'turno'});
+      closeModal();guardar();marcaPanel(true);render()}};
   if($('#cdel'))$('#cdel').onclick=()=>{const b=$('#cdel');if(b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='Pulsa otra vez: se borra la caja y todo lo cobrado en ella';setTimeout(()=>{const x=$('#cdel');if(x){x.dataset.ok='';x.textContent='Eliminar esta caja (pruebas)'}},6000);return}
     eliminaCajaAbierta()};
   if($('#cnotaok'))$('#cnotaok').onclick=()=>{const t=($('#cnotaT').value||'').trim();if(!t){$('#cnotaT').focus();return}CAJA.notas=CAJA.notas||[];CAJA.notas.push({t:Date.now(),who:(user&&user.nm)||'',txt:t,mom:'turno'});guardar();marcaPanel(true);render()};
@@ -1956,7 +1976,7 @@ function quitarProducto(id){const i=MENU.findIndex(x=>x.id===id);if(i<0)return;M
 const SK='ohk-estado-v1', hoyK=()=>new Date().toLocaleDateString('sv-SE');
 function guardar(){try{localStorage.setItem(SK,JSON.stringify({CATV,dia:hoyK(),ACCS,ACC,COMANDAS,nextCom,nextTicket,SALES,COBROS,cierreHecho,CAJA,cierreRes,HIST,FICHAJES,FALTAS,PROVS,STOCK,ULTIMO,CLIENTES,VALES,PROMOS,FREC,FEMI,RULES,MENU:MENU.map(m=>({id:m.id,p:m.p,foto:m.foto||null,bc:m.bc||null})),BORRADOS,EXTRA:MENU.filter(m=>/^x/.test(m.id)).map(m=>({id:m.id,c:m.c,nm:m.nm,p:m.p,r:m.r,k:m.k,foto:m.foto||null,bc:m.bc||null}))}))}catch(e){console.warn('No se pudo guardar',e);try{avisoError('La tablet no ha podido guardar (memoria llena). Quita fotos de productos en «Productos y aparatos» y avisa a Claude.')}catch(x){}}}
 function cargar(){let d;try{d=JSON.parse(localStorage.getItem(SK)||'null')}catch(e){}if(!d)return;
-  ACCS=d.ACCS||ACCS;ACC=d.ACC||ACC;COMANDAS=d.COMANDAS||[];nextCom=d.nextCom||1;nextTicket=d.nextTicket||1;
+  ACCS=[...new Set(d.ACCS||ACCS)];ACC=d.ACC||ACC;COMANDAS=d.COMANDAS||[];nextCom=d.nextCom||1;nextTicket=d.nextTicket||1;
   HIST.splice(0,HIST.length,...(d.HIST||[]));FICHAJES=d.FICHAJES||[];ULTIMO=d.dia===hoyK()?d.ULTIMO||null:null;FALTAS=d.FALTAS||[];PROVS=Array.isArray(d.PROVS)?d.PROVS:[];CLIENTES=d.CLIENTES||[];VALES=d.VALES||[];PROMOS=d.PROMOS||[];FREC=d.FREC||[];FEMI=d.FEMI||[];RULES=d.RULES||RULES;
   if(d.STOCK)Object.keys(d.STOCK).forEach(k=>{if(STOCK[k])Object.assign(STOCK[k],d.STOCK[k]);else if(/^x/.test(k))STOCK[k]=d.STOCK[k]});
   /* Catálogo nuevo (23 nov 2026): se cambian nombres, proveedores y forma de pedir; lo que hay contado se queda. */

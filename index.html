@@ -1211,6 +1211,7 @@ function eliminaCajaAbierta(){if(!esAdmin()||!(CAJA&&CAJA.abierta))return;const 
   tpvMsg='';guardar();marcaPanel(true);try{subeVivo(true)}catch(e){}render()}
 function eliminaCajaCerrada(hi){if(!esAdmin())return;const h=HIST[hi];if(!h)return;const x=h[7]||{};
   HIST.splice(hi,1);if(cierreRes===h)cierreRes=null;
+  try{const B=JSON.parse(localStorage.getItem('ohk-cborr')||'[]');if(x.hasta)B.push(x.hasta);localStorage.setItem('ohk-cborr',JSON.stringify(B.slice(-300)))}catch(e){}
   if(hi===0&&!(CAJA&&CAJA.abierta)){CAJA={abierta:false,deja:x.fondo||0,billetes:null};conteoA={}}
   guardar();marcaPanel(true);render()}
 V.cierre=()=>{
@@ -1319,7 +1320,7 @@ A.cierre=()=>{
     cierreConfirma=false;
     const c=contadoCaja(),tot=r2(COBROS.reduce((a,x)=>a+x.amt,0)),ot=r2(tot-ef-tj),dj=parseFloat($('#cdeja').value),dat=parseFloat($('#tjb').value),ret=parseFloat($('#cret').value);
     const ahora=Date.now(),rd=retiradasCaja(),desc=isNaN(c)?0:r2(c-(CAJA.fondo+ef-rd));
-    const reg=[dmy(CAJA.desde||ahora)+(ymd(new Date(CAJA.desde||ahora))!==ymd(new Date(ahora))?' (cerrada el '+dmy(ahora)+' '+hhmm(ahora)+')':' '+hhmm(ahora)),(user&&user.nm)||'—',tot,tot,desc,0,true,{desde:CAJA.desde,hasta:ahora,abrio:CAJA.por,fondo:CAJA.fondo,ef,tj,ot,contado:isNaN(c)?null:c,datafono:isNaN(dat)?null:dat,deja:isNaN(dj)?Math.max(0,r2(CAJA.fondo+ef-rd-(isNaN(ret)?0:ret))):r2(dj),retirado:isNaN(ret)?0:r2(ret),retDurante:rd,retiradas:(CAJA.retiradas||[]).slice(),nota:($('#nota').value||'').trim(),notas:(CAJA.notas||[]).slice(),cerro:(user&&user.nm)||'',cobros:COBROS.length,billetes:Object.assign({},conteo),mg:(()=>{try{return margenDe(SALES)}catch(e){return null}})()}];
+    const reg=[dmy(CAJA.desde||ahora)+(ymd(new Date(CAJA.desde||ahora))!==ymd(new Date(ahora))?' (cerrada el '+dmy(ahora)+' '+hhmm(ahora)+')':' '+hhmm(ahora)),(user&&user.nm)||'—',tot,tot,desc,0,true,{desde:CAJA.desde,hasta:ahora,abrio:CAJA.por,fondo:CAJA.fondo,ef,tj,ot,contado:isNaN(c)?null:c,datafono:isNaN(dat)?null:dat,deja:isNaN(dj)?Math.max(0,r2(CAJA.fondo+ef-rd-(isNaN(ret)?0:ret))):r2(dj),retirado:isNaN(ret)?0:r2(ret),retDurante:rd,retiradas:(CAJA.retiradas||[]).slice(),nota:($('#nota').value||'').trim(),notas:(CAJA.notas||[]).slice(),cerro:(user&&user.nm)||'',cobros:COBROS.length,porHora:(()=>{const o={};COBROS.forEach(x=>{const h=String(new Date(x.t).getHours()).padStart(2,'0');o[h]=r2((o[h]||0)+(+x.amt||0))});return o})(),billetes:Object.assign({},conteo),mg:(()=>{try{return margenDe(SALES)}catch(e){return null}})()}];
     /* Billetes y monedas que se quedan en el cajón: salen solos al abrir la caja siguiente (si se contó por billetes). */
     const bd={};if(sumaDen(conteo)>0&&(Object.keys(retB).length||!(ret>0)))DEN.forEach((x,i)=>{const n=(+conteo[i]||0)-(+retB[i]||0);if(n>0)bd[i]=String(n)});
     reg[7].billetesDeja=bd;
@@ -1882,7 +1883,8 @@ function datosPanel(){
   const desde=Date.now()-130*864e5;
   return {t:Date.now(),
     caja:CAJA&&CAJA.abierta?{abierta:true,desde:CAJA.desde,por:CAJA.por,fondo:CAJA.fondo,ef:sum(/^Efectivo/),tj:sum(/^Tarjeta/),total:sum(null),retirado:retiradasCaja(),cobros:COBROS.length,pendiente:Math.round(pend*100)/100}:{abierta:false,deja:CAJA&&CAJA.deja!=null?CAJA.deja:null},
-    cierres:HIST.filter(h=>h&&h[7]&&h[7].hasta).slice(0,500).map(h=>Object.assign({},h[7],{f:h[0],cerro:h[1],ventas:h[2],desc:h[4]})),
+    fDesde:desde,borrados:(()=>{try{return JSON.parse(localStorage.getItem('ohk-cborr')||'[]')}catch(e){return []}})(),
+    cierres:HIST.filter(h=>h&&h[7]&&h[7].hasta).slice(0,1500).map(h=>Object.assign({},h[7],{f:h[0],cerro:h[1],ventas:h[2],desc:h[4]})),
     fichajes:FICHAJES.filter(f=>f&&f.in>desde&&!esAdmId(f.p)).map(f=>{const o={p:f.p,in:f.in,out:f.out||null};const ci=camEst(f,'in'),co=camEst(f,'out');if(ci||co)o.cam={in:ci,out:co};if(f.mano)o.mano=1;return o}),
     staff:STAFF.filter(x=>x.rol!=='admin').map(x=>({id:x.id,nm:x.nm,ord:x.ord||0}))}}
 function marcaPanel(prisa){panelSucio=true;clearTimeout(tPanel);tPanel=setTimeout(subePanel,prisa?3000:20000);if(prisa)setTimeout(()=>subeVivo(true),4000)}

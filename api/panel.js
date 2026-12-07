@@ -13,7 +13,8 @@
 //   POST {a:'entrar', clave, quien:'tpv'|'dueno'}  -> {tok}
 //   POST {a:'subir', datos}            (cabecera x-tok de la tablet)  -> guarda estado.json
 //   GET  ?a=config                     (tablet o dueño)               -> config.json
-//   GET  ?a=todo                       (dueño)                        -> {estado, config}
+//   GET  ?a=todo                       (dueño)                        -> {estado, config, vivo, registros, avisos, dias}
+//   POST {a:'dia', f, datos|null}      (dueño)                        -> «Cómo fue el día» y marcas del día (kiosko/dias.json)
 //   POST {a:'config', config}          (dueño)                        -> guarda config.json (sin tocar pedAjuste ni provProd)
 //   POST {a:'pedido', aj, pp}          (dueño o tablet)               -> cambia los ajustes del pedido
 //   GET  ?a=salud                      (sin clave)                    -> comprueba que el almacén lee y escribe
@@ -193,8 +194,8 @@ module.exports = async (req, res) => {
       }
       if (a === 'config') return res.status(200).json({ config: (await leer('kiosko/config.json')) || {} });
       if (a === 'todo' && q === 'dueno') {
-        const [estado, config, vivo, regs, tab] = await Promise.all([leer('kiosko/estado.json'), leer('kiosko/config.json'), leeVivo().catch(() => null), leeRegistros().catch(() => ({ lista: [] })), leeTablon().catch(() => ({ lista: [] }))]);
-        return res.status(200).json({ estado: estado || null, config: config || {}, vivo: vivo || null, registros: regs.lista, avisos: tab.lista, modo: hayRedis() ? 'redis' : 'blob' });
+        const [estado, config, vivo, regs, tab, dias] = await Promise.all([leer('kiosko/estado.json'), leer('kiosko/config.json'), leeVivo().catch(() => null), leeRegistros().catch(() => ({ lista: [] })), leeTablon().catch(() => ({ lista: [] })), leer('kiosko/dias.json').catch(() => null)]);
+        return res.status(200).json({ estado: estado || null, config: config || {}, vivo: vivo || null, registros: regs.lista, avisos: tab.lista, dias: dias || {}, modo: hayRedis() ? 'redis' : 'blob' });
       }
       if (a === 'vivo' && q === 'dueno') return res.status(200).json({ vivo: (await leeVivo()) || null, modo: hayRedis() ? 'redis' : 'blob' });
       return res.status(400).json({ error: 'Acción no válida' });
@@ -256,6 +257,26 @@ module.exports = async (req, res) => {
       return res.status(200).json({ ok: true, registro: r });
     }
     if (q.startsWith('cam:')) return res.status(403).json({ error: 'No permitido' });
+    // Registro diario (8 dic 2026): lo que apunta el dueño de cada día («Cómo fue el día», evento, festivo…). Una entrada por fecha,
+    // así que corregir un día lo sobrescribe y nunca se duplica. Lo demás de la ficha (ventas, personal, gastos) se calcula en el panel.
+    if (b.a === 'dia' && q === 'dueno') {
+      const f = String(b.f || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) return res.status(400).json({ error: 'Fecha no válida' });
+      const x = b.datos && typeof b.datos === 'object' ? b.datos : null;
+      const D = (await leer('kiosko/dias.json')) || {};
+      if (!x) delete D[f];
+      else {
+        const o = { t: Date.now() };
+        ['nota', 'franja', 'evento', 'abre', 'cierra'].forEach(k => { if (x[k] != null && String(x[k]).trim()) o[k] = String(x[k]).slice(0, k === 'nota' ? 600 : 120); });
+        if (['falta', 'bien', 'sobra'].includes(x.gente)) o.gente = x.gente;
+        if (['antes', 'tarde', 'normal'].includes(x.cierre)) o.cierre = x.cierre;
+        if (x.festivo) o.festivo = 1;
+        if (x.puente) o.puente = 1;
+        D[f] = o;
+      }
+      await escribir('kiosko/dias.json', D);
+      return res.status(200).json({ ok: true, dias: D });
+    }
     if (b.a === 'img' && q === 'dueno') {
       const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String(b.datos || ''));
       if (!m) return res.status(400).json({ error: 'La foto tiene que ser JPG.' });
@@ -289,6 +310,23 @@ module.exports = async (req, res) => {
       const d = b.datos;
       if (!d || typeof d !== 'object' || !Array.isArray(d.cierres) || !Array.isArray(d.fichajes)) return res.status(400).json({ error: 'Datos no válidos' });
       d.recibido = Date.now();
+      // Archivo por años (8 dic 2026, registro diario): la tablet manda los fichajes de los últimos 130 días y sus últimas cajas.
+      // Lo anterior que ya estaba guardado se conserva, para no perder el histórico si la tablet se queda sin datos.
+      // Las cajas que el dueño eliminó en la tablet (d.borrados, por su hora de cierre) no se recuperan.
+      try {
+        const antes = await leer('kiosko/estado.json');
+        if (antes) {
+          const bor = new Set((Array.isArray(d.borrados) ? d.borrados : []).map(Number));
+          const minC = d.cierres.length ? Math.min(...d.cierres.map(x => +x.hasta || Infinity)) : Infinity;
+          const ya = new Set(d.cierres.map(x => +x.hasta));
+          const viejasC = (antes.cierres || []).filter(x => x && +x.hasta < minC && !ya.has(+x.hasta) && !bor.has(+x.hasta));
+          if (viejasC.length) d.cierres = d.cierres.concat(viejasC).slice(0, 5000);
+          const fD = +d.fDesde || (d.fichajes.length ? Math.min(...d.fichajes.map(f => +f.in || Infinity)) : Infinity);
+          const yaF = new Set(d.fichajes.map(f => f.p + '|' + f.in));
+          const viejosF = (antes.fichajes || []).filter(f => f && +f.in < fD && !yaF.has(f.p + '|' + f.in));
+          if (viejosF.length) d.fichajes = viejosF.concat(d.fichajes).slice(-20000);
+        }
+      } catch (e) { console.error('Archivo', e.message); }
       await escribir('kiosko/estado.json', d);
       return res.status(200).json({ ok: true, t: d.recibido });
     }

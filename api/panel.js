@@ -268,6 +268,10 @@ module.exports = async (req, res) => {
       else {
         const o = { t: Date.now() };
         ['nota', 'franja', 'evento', 'abre', 'cierra'].forEach(k => { if (x[k] != null && String(x[k]).trim()) o[k] = String(x[k]).slice(0, k === 'nota' ? 600 : 120); });
+        if (['fuerte', 'normal', 'flojo'].includes(x.val)) o.val = x.val;
+        if (['sol', 'nubes', 'lluvia', 'viento'].includes(x.tiempo)) o.tiempo = x.tiempo;
+        if (+x.cam >= 0 && +x.cam <= 30 && x.cam !== '' && x.cam != null) o.cam = Math.round(+x.cam);
+        if (+x.horas > 0 && +x.horas <= 16) o.horas = Math.round(+x.horas);
         if (['falta', 'bien', 'sobra'].includes(x.gente)) o.gente = x.gente;
         if (['antes', 'tarde', 'normal'].includes(x.cierre)) o.cierre = x.cierre;
         if (x.festivo) o.festivo = 1;

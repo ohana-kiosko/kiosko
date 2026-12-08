@@ -139,7 +139,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-conten
 <script>
 'use strict';
 /* Panel del dueño (21 nov 2026). Lee lo que sube la tablet (cajas y fichajes) y guarda la configuración de los camareros:
-   horas ordinarias por semana y € por hora extra. Las semanas van de lunes a domingo; lo que pase de las ordinarias es extra.
+   horas ordinarias por semana y € por hora extra. Las semanas van de lunes a domingo; lo que pase de las ordinarias es extra. Desde el 8 dic 2026: ordinarias = dentro de su horario, fuera = extra (ver reparto).
    Cada semana cuenta en el mes en que cae su domingo. Solo cuentan los fichajes cerrados (con salida). */
 const API='/api/panel', TK='ohp-tok';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
@@ -203,7 +203,7 @@ function fichajes(){const c=config();const out=[];
 const minDe=f=>f.out&&f.out>f.in?Math.round((f.out-f.in)/60000):0;
 function semana(id,lunes,F){const fin=masDias(lunes,6);return (F||fichajes()).filter(f=>f.p===id&&ymd(f.in)>=lunes&&ymd(f.in)<=fin).reduce((a,f)=>a+minDe(f),0)}
 function resumenMes(id,mes,F){F=F||fichajes();const c=camDe(id);const sems=[];let l=lunesDe(mes+'-01');
-  const hoy=ymd(Date.now());while(masDias(l,6).slice(0,7)<=mes&&l<=hoy){if(masDias(l,6).slice(0,7)===mes){const m=semana(id,l,F),o=ordDe(c,l)*60;sems.push({lunes:l,min:m,ord:o,extra:Math.max(0,m-o),cerrada:masDias(l,6)<ymd(Date.now())})}l=masDias(l,7)}
+  const hoy=ymd(Date.now());while(masDias(l,6).slice(0,7)<=mes&&l<=hoy){if(masDias(l,6).slice(0,7)===mes){const z=semRes(id,l,F),m=semana(id,l,F);sems.push({lunes:l,min:m,ord:z.o,extra:z.e,cerrada:masDias(l,6)<ymd(Date.now())})}l=masDias(l,7)}
   const extra=sems.reduce((a,s)=>a+s.extra,0),tot=sems.reduce((a,s)=>a+s.min,0);return {sems,extra,tot,eur:r2(extra/60*config().extra)}}
 const dentro=(id,F)=>(F||fichajes()).filter(f=>f.p===id&&!f.out).pop();
 
@@ -255,7 +255,7 @@ function pinta(){DDC=null;
 function vYo(){const id=YO.id,F=fichajes(),hoy=ymd(Date.now()),hoyL=lunesDe(hoy),c=config();
   const H=(c.horario||[]).filter(h=>h.p===id).sort((a,b)=>(a.f+a.d)<(b.f+b.d)?-1:1);
   const prox=H.filter(h=>h.f>=hoy).slice(0,21),semH=H.filter(h=>h.f>=hoyL&&h.f<=masDias(hoyL,6));
-  const finS=masDias(SEMY,6),fs=F.filter(f=>f.p===id&&ymd(f.in)>=SEMY&&ymd(f.in)<=finS),mS=semana(id,SEMY,F),oS=ordDe(camDe(id),SEMY)*60;
+  const finS=masDias(SEMY,6),fs=F.filter(f=>f.p===id&&ymd(f.in)>=SEMY&&ymd(f.in)<=finS),mS=semana(id,SEMY,F),oS=semRes(id,SEMY,F).ref;
   const rT=REGS.filter(r=>r.tipo==='trabajo'&&r.f>=SEMY&&r.f<=finS).sort((a,b)=>a.f<b.f?-1:1);
   const rm=resumenMes(id,MESY,F),rE=REGS.filter(r=>r.tipo==='extra'&&r.f.slice(0,7)===MESY).sort((a,b)=>a.f<b.f?-1:1);
   const sumE=st=>rE.filter(r=>r.st===st).reduce((a,r)=>a+minHM(r.d,r.h),0);
@@ -264,7 +264,7 @@ function vYo(){const id=YO.id,F=fichajes(),hoy=ymd(Date.now()),hoyL=lunesDe(hoy)
     <p class="muted" style="font-size:13px;margin:4px 0 6px">Lo que te ha puesto Dirección. Esta semana: <b>${hTxt(semH.reduce((a,h)=>a+minHM(h.d,h.h),0))}</b> previstas.</p>
     <div class="list">${prox.map(h=>`<div class="it" style="cursor:default"><div class="sp"><div class="t">${diaTxt(h.f)}</div>${h.nota?`<div class="s">${esc(h.nota)}</div>`:''}</div><div class="n"><b>${h.d}–${h.h}</b><div class="s" style="text-align:right">${hTxt(minHM(h.d,h.h))}</div></div></div>`).join('')||'<p class="muted" style="margin:0">Todavía no tienes turnos previstos.</p>'}</div></section>
   <section class="card"><h2>Horas trabajadas</h2><div class="nav" style="margin-top:6px"><button class="btn sm" id="ysp" aria-label="Semana anterior">‹</button><b>Semana ${semTxt(SEMY)}</b><button class="btn sm" id="ysn" aria-label="Semana siguiente" ${SEMY>=hoyL?'disabled':''}>›</button></div>
-    <div class="kpis" style="margin-top:10px"><div class="kpi"><div class="l">Fichadas en la tablet</div><div class="v">${hTxt(mS)}</div></div><div class="kpi"><div class="l">Tus ordinarias</div><div class="v">${hTxt(oS)}</div></div></div>
+    <div class="kpis" style="margin-top:10px"><div class="kpi"><div class="l">Fichadas en la tablet</div><div class="v">${hTxt(mS)}</div></div><div class="kpi"><div class="l">Tu horario esa semana</div><div class="v">${hTxt(oS)}</div></div></div>
     <div class="list" style="margin-top:6px">${fs.map(f=>`<div class="it" style="cursor:default"><div class="sp"><div class="t">${diaCorto(ymd(f.in))}</div><div class="s">${hhmm(f.in)} – ${f.out?hhmm(f.out):'sin salida'}${f.corr?' · corregido por Dirección':''}</div></div><div class="n">${f.out?hTxt(minDe(f)):'<span class="pill p-ok">dentro</span>'}</div></div>`).join('')||'<p class="muted" style="margin:6px 0 0">Sin fichajes esta semana.</p>'}</div>
     <h3 style="font-size:15px;margin:14px 0 2px">Horario trabajado que has apuntado</h3>
     <div class="list">${rT.map(regLi).join('')||'<p class="muted" style="margin:4px 0 0;font-size:13px">Nada apuntado esta semana. Apunta aquí si se te olvidó fichar o trabajaste fuera de la tablet.</p>'}</div></section>
@@ -851,7 +851,20 @@ function rangoTxt(a,b){const A=new Date(a+'T12:00:00'),B=new Date(b+'T12:00:00')
    corregir cada día, y el resumen de los días que yo seleccione: ordinarias, extras y lo que le tengo que pagar, rápido para copiar
    y mandar por WhatsApp»). Las extra se cuentan por semana (lunes a domingo): dentro de cada semana, las primeras horas hasta las de
    contrato son ordinarias y lo que pasa de ahí es extra, en orden de día y hora. Así cada día sabe cuántas de sus horas son extra. */
-function reparto(id){const x=camDe(id),uso={},r={};fichajes().filter(f=>f.p===id&&f.out).sort((a,b)=>a.in-b.in).forEach(f=>{const l=lunesDe(ymd(f.in)),lim=ordDe(x,l)*60,u=uso[l]||0,m=minDe(f),o=Math.max(0,Math.min(m,lim-u));uso[l]=u+m;r[f.k]={m,o,e:m-o}});return r}
+/* Ordinarias = lo que cae dentro de su horario; lo de fuera, extra (dueño, 8 dic 2026: «las horas ordinarias son las que están en su
+   horario y las que están fuera son extras, fin»). Sin tope semanal: si trabaja un día que no tiene turno, todo es extra. Para los
+   días anteriores al primer turno que se le puso en «Horario» se sigue con la regla de antes (las primeras X h de la semana). */
+function turnosDe(id){const c=config();return (c.horario||[]).filter(h=>h.p===id&&h.f&&h.d&&h.h)}
+function inicioHorario(id){const T=turnosDe(id);return T.length?T.map(h=>h.f).sort()[0]:null}
+function minPrev(id,desde,hasta){return turnosDe(id).filter(h=>h.f>=desde&&h.f<=hasta).reduce((a,h)=>a+minHM(h.d,h.h),0)}
+function enTurno(T,f){const d=ymd(f.in),dA=masDias(d,-1);let ms=0;T.filter(h=>h.f===d||h.f===dA).forEach(h=>{const a=new Date(h.f+'T'+h.d+':00').getTime(),b=a+minHM(h.d,h.h)*60000;ms+=Math.max(0,Math.min(f.out,b)-Math.max(f.in,a))});return Math.round(ms/60000)}
+function reparto(id){const x=camDe(id),uso={},r={},T=turnosDe(id),ini=inicioHorario(id);fichajes().filter(f=>f.p===id&&f.out).sort((a,b)=>a.in-b.in).forEach(f=>{const m=minDe(f);
+  if(ini&&ymd(f.in)>=ini){const o=Math.min(m,enTurno(T,f));r[f.k]={m,o,e:m-o,h:1};return}
+  const l=lunesDe(ymd(f.in)),lim=ordDe(x,l)*60,u=uso[l]||0,o=Math.max(0,Math.min(m,lim-u));uso[l]=u+m;r[f.k]={m,o,e:m-o}});return r}
+/* Resumen de una semana con la regla de arriba: trabajadas, ordinarias (dentro de horario) y extra. «ref» es lo que se enseña como
+   «ordinarias» de referencia: las horas de su horario esa semana (o las ordinarias fijas si esa semana aún no tenía horario). */
+function semRes(id,lunes,F){const fin=masDias(lunes,6),R=reparto(id);let m=0,o=0,e=0;(F||fichajes()).filter(f=>f.p===id&&f.out&&ymd(f.in)>=lunes&&ymd(f.in)<=fin).forEach(f=>{const x=R[f.k];if(x){m+=x.m;o+=x.o;e+=x.e}});
+  const ini=inicioHorario(id),ref=ini&&fin>=ini?minPrev(id,lunes,fin):ordDe(camDe(id),lunes)*60;return {m,o,e,ref}}
 /* Texto para el camarero: corto y con los totales en negrita de WhatsApp (dueño, 23 nov 2026 17:03). */
 const diaCort=d=>may(new Date(d+'T12:00:00').toLocaleDateString('es-ES',{weekday:'short',day:'numeric'}).replace('.',''));
 function sumaPago(id,keys){const R=reparto(id);let m=0,o=0,e=0;fichajes().filter(f=>f.p===id&&f.out&&keys.has(f.k)).forEach(f=>{const r=R[f.k];if(r){m+=r.m;o+=r.o;e+=r.e}});return {m,o,e,eur:r2(e/60*config().extra)}}
@@ -926,8 +939,8 @@ function copiaVieja(t){try{const a=document.createElement('textarea');a.value=t;
 /* Camareros */
 function vCamareros(){const c=config(),F=fichajes(),hoyL=lunesDe(ymd(Date.now()));
   const act=c.camareros.filter(x=>x.activo!==false);
-  const filas=act.map(x=>{const m=semana(x.id,SEM,F),o=ordDe(x,SEM)*60,ex=Math.max(0,m-o),d=dentro(x.id,F);
-    return `<button class="it" data-cam="${esc(x.id)}"><div class="sp"><div class="t">${esc(x.nm)} ${d?`<span class="pill p-ok">dentro desde ${hhmm(d.in)}</span>`:''}${accAj(x)?' <span class="pill p-mute">Productos y aparatos</span>':''}</div><div class="s">${hTxt(m)} de ${hTxt(o)} ordinarias</div></div><div class="n">${ex?`<span class="pill p-warn">+${hTxt(ex)} extra</span>`:'<span class="pill p-mute">sin extra</span>'}</div></button><div style="display:flex;gap:6px;justify-content:flex-end;margin:-2px 0 8px"><button class="btn sm" data-hor="${esc(x.id)}">Horario${(c.horario||[]).some(h=>h.p===x.id&&h.f>=ymd(Date.now()))?' ✓':''}</button><button class="btn sm" data-wh="${esc(x.id)}">Horas y resumen</button></div>`}).join('');
+  const filas=act.map(x=>{const z=semRes(x.id,SEM,F),m=semana(x.id,SEM,F),o=z.ref,ex=z.e,d=dentro(x.id,F);
+    return `<button class="it" data-cam="${esc(x.id)}"><div class="sp"><div class="t">${esc(x.nm)} ${d?`<span class="pill p-ok">dentro desde ${hhmm(d.in)}</span>`:''}${accAj(x)?' <span class="pill p-mute">Productos y aparatos</span>':''}</div><div class="s">${hTxt(m)} trabajadas · ${hTxt(o)} ${inicioHorario(x.id)&&masDias(SEM,6)>=inicioHorario(x.id)?'en su horario':'ordinarias'}</div></div><div class="n">${ex?`<span class="pill p-warn">+${hTxt(ex)} extra</span>`:'<span class="pill p-mute">sin extra</span>'}</div></button><div style="display:flex;gap:6px;justify-content:flex-end;margin:-2px 0 8px"><button class="btn sm" data-hor="${esc(x.id)}">Horario${(c.horario||[]).some(h=>h.p===x.id&&h.f>=ymd(Date.now()))?' ✓':''}</button><button class="btn sm" data-wh="${esc(x.id)}">Horas y resumen</button></div>`}).join('');
   const mesF=ymd(Date.now()).slice(0,7);
   const resM=act.map(x=>Object.assign({x},resumenMes(x.id,MES,F)));
   const olvidos=F.filter(f=>!f.out&&Date.now()-f.in>14*3600e3);

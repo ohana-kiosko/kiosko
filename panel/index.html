@@ -858,11 +858,40 @@ function sumaPago(id,keys){const R=reparto(id);let m=0,o=0,e=0;fichajes().filter
 function textoPago(id,keys){const x=camDe(id),R=reparto(id),nm=(x?x.nm:nombre(id)).split(' ')[0],t=sumaPago(id,keys);
   const L=fichajes().filter(f=>f.p===id&&f.out&&keys.has(f.k)).sort((a,b)=>a.in-b.in);
   return `*${nm} · horas*\n\n${L.map(f=>`${diaCort(ymd(f.in))}: ${hhmm(f.in)} a ${hhmm(f.out)} → ${hm(R[f.k].m)}`).join('\n')}\n\n*Total trabajado: ${hm(t.m)}*\n*Ordinarias: ${hm(t.o)}*\n*Extra: ${hm(t.e)}*\n*A pagar: ${eur(t.eur)}*`}
+/* ===== Horas extra acumulables hasta el pago (dueño, 8 dic 2026) =====
+   Un único saldo por trabajador: las extra no se pierden al cambiar de semana o de mes, se acumulan hasta que se pagan.
+   Se cuentan por semana (como siempre): extra de la semana − lo ya pagado de esa semana (lo guardado en «Pagado», también lo
+   de antes). Así no se suman ni se pagan dos veces aunque luego se corrija un fichaje. «Liquidar horas extra» marca esos días
+   como pagados con la fecha y guarda la liquidación en config.liqExtra[id] (historial). */
+function extraPend(id){const c=config(),R=reparto(id),W={};
+  fichajes().filter(f=>f.p===id&&f.out).sort((a,b)=>a.in-b.in).forEach(f=>{const l=lunesDe(ymd(f.in)),w=W[l]||(W[l]={l,E:0,P:0,dias:[],libres:[]}),r=R[f.k]||{e:0};w.E+=r.e;
+    if(c.pagado[f.k])w.P+=+c.pagado[f.k].e||0;else{w.libres.push(f);if(r.e>0)w.dias.push({f,e:r.e})}});
+  const sem=Object.values(W).map(w=>Object.assign(w,{pend:Math.max(0,w.E-w.P)})).filter(w=>w.pend>0&&w.libres.length).sort((a,b)=>a.l<b.l?-1:1);
+  const min=sem.reduce((a,w)=>a+w.pend,0);return {sem,min,eur:r2(min/60*c.extra)}}
+function historialExtra(id){const c=config(),G={},K=new Set(fichajes().filter(f=>f.p===id).map(f=>f.k));const L=(c.liqExtra&&c.liqExtra[id])||[];
+  Object.entries(c.pagado).forEach(([k,p])=>{if(!p||!K.has(k)||p.liq)return;const g=G[p.at]||(G[p.at]={at:p.at,min:0,eur:0,dias:0,antes:1});g.min+=+p.e||0;g.eur+=+p.eur||0;g.dias++});
+  return L.map(x=>Object.assign({},x)).concat(Object.values(G).filter(g=>g.min>0||g.eur>0)).sort((a,b)=>b.at-a.at)}
+function liquidaExtra(id,despues){const c=config(),X=extraPend(id);if(!X.min){toast('No hay horas extra pendientes.');return}
+  hoja(`<div class="row"><h3>Liquidar horas extra</h3><button class="btn sm" data-x>Cerrar</button></div>
+   <section class="card"><div class="kpis"><div class="kpi"><div class="l">Horas a pagar</div><div class="v">${hm(X.min)}</div></div><div class="kpi"><div class="l">Importe</div><div class="v">${eur(X.eur)}</div></div></div>
+   <ul class="bl-ul" style="margin-top:8px">${X.sem.map(w=>`<li><div>Semana del ${esc(diaCorto(w.l))}<small>${w.dias.map(d=>diaCort(ymd(d.f.in))+' '+hm(d.e)).join(' · ')||'ajuste de la semana'}</small></div><b>${hm(w.pend)}</b></li>`).join('')}</ul>
+   <p class="muted" style="font-size:13px">A ${eur(c.extra)} la hora extra. Al confirmar, estos días quedan como pagados hoy y el saldo se queda a cero.</p>
+   <button class="btn big" data-ok style="width:100%;background:#1F9D5A;color:#fff;border-color:#1F9D5A;font-size:17px">Confirmar pago de ${hm(X.min)} (${eur(X.eur)})</button></section>`,
+  (o2,cierra)=>{o2.querySelector('[data-ok]').onclick=async()=>{const ahora=Date.now(),liq='L'+ahora.toString(36),R=reparto(id);let n=0;
+    X.sem.forEach(w=>{let resto=w.pend;const L=w.libres;L.forEach((f,i)=>{const r=R[f.k]||{m:minDe(f),o:minDe(f),e:0};const e=i===L.length-1?resto:Math.min(r.e,resto);resto-=e;
+      c.pagado[f.k]={at:ahora,in:f.in,out:f.out,m:r.m,o:r.o,e,eur:r2(e/60*c.extra),liq};n++})});
+    c.liqExtra=c.liqExtra&&typeof c.liqExtra==='object'?c.liqExtra:{};(c.liqExtra[id]=c.liqExtra[id]||[]).push({at:ahora,min:X.min,eur:X.eur,dias:n,id:liq});
+    await guardaCfg('Pagadas '+hm(X.min)+' de horas extra ('+eur(X.eur)+'). Saldo a cero.');cierra();despues&&despues()}})}
 function hojaHoras(id){const x=camDe(id);let mes=ymd(Date.now()).slice(0,7);const sel=new Set();
   const draw=o=>{const c=config(),R=reparto(id),hoyM=ymd(Date.now()).slice(0,7);
     const L=fichajes().filter(f=>f.p===id&&ymd(f.in).slice(0,7)===mes).sort((a,b)=>b.in-a.in);
     [...sel].forEach(k=>{if(c.pagado[k])sel.delete(k)});const n=fichajes().filter(f=>f.p===id&&f.out&&sel.has(f.k)).length;const txt=n?textoPago(id,sel):'';const tel=telWa(x&&x.tel);
     o.firstChild.innerHTML=`<div class="row"><h3>${esc(x?x.nm:nombre(id))}</h3>${x?'<button class="btn sm" data-ed>Datos</button>':''}<button class="btn sm" data-x>Cerrar</button></div>
+    ${(()=>{const X=extraPend(id),H=historialExtra(id);return `<section class="card"><h2>Horas extra pendientes</h2>
+     <div class="kpis"><div class="kpi"><div class="l">Saldo sin pagar</div><div class="v">${hm(X.min)}</div></div><div class="kpi"><div class="l">Importe</div><div class="v">${eur(X.eur)}</div></div></div>
+     ${X.min?`<ul class="bl-ul" style="margin-top:8px">${X.sem.map(w=>{const sd=w.dias.reduce((a,d)=>a+d.e,0);return w.dias.map(d=>`<li><div>${esc(may(new Date(d.f.in).toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'})))}<small>${hhmm(d.f.in)} a ${hhmm(d.f.out)}</small></div><b>${hm(d.e)}</b></li>`).join('')+(Math.abs(sd-w.pend)>0.5?`<li><div class="muted">Ajuste de la semana del ${esc(diaCorto(w.l))}<small>por lo ya pagado o corregido esa semana</small></div><b>${w.pend-sd<0?'−':''}${hm(Math.abs(w.pend-sd))}</b></li>`:'')}).join('')}</ul>
+      <button class="btn big" data-liq style="width:100%;margin-top:10px;background:#1F9D5A;color:#fff;border-color:#1F9D5A">Liquidar horas extra (${hm(X.min)})</button>`:'<p class="muted" style="margin:8px 0 0">No tiene horas extra pendientes.</p>'}
+     ${H.length?`<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">Historial de pagos de extra (${H.length})</summary><ul class="bl-ul">${H.map(h=>`<li><div>${esc(diaLargo(ymd(h.at)))}<small>${h.dias} ${h.dias===1?'día':'días'}${h.antes?' · marcado con «Pagado»':' · liquidación'}</small></div><b>${hm(h.min)} · ${eur(r2(h.eur))}</b></li>`).join('')}</ul></details>`:''}</section>`})()}
     <section class="card"><div class="nav"><button class="btn sm" data-mp aria-label="Mes anterior">‹</button><b>${mesTxt(mes)}</b><button class="btn sm" data-mn aria-label="Mes siguiente" ${mes>=hoyM?'disabled':''}>›</button></div>
      ${(()=>{const P=L.filter(f=>c.pagado[f.k]),N=L.filter(f=>f.out&&!c.pagado[f.k]);const sp=P.reduce((a,f)=>a+(+c.pagado[f.k].eur||0),0),np=sumaPago(id,new Set(N.map(f=>f.k)));
        return `<div class="kpis" style="margin-top:8px"><div class="kpi"><div class="l">Pagado este mes</div><div class="v">${eur(r2(sp))}</div></div><div class="kpi"><div class="l">Extra sin pagar</div><div class="v">${eur(np.eur)}</div></div></div>`})()}
@@ -879,7 +908,7 @@ function hojaHoras(id){const x=camDe(id);let mes=ymd(Date.now()).slice(0,7);cons
     <div style="display:flex;gap:8px"><button class="btn pri big" data-cp style="flex:1;font-size:17px;padding:14px">Copiar</button><a class="btn big" style="flex:1;font-size:17px;padding:14px" href="https://wa.me/${tel||''}?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">WhatsApp</a></div>`
     :'<p class="muted" style="text-align:center;margin:6px 0 0">Marca uno o más días para ver el resumen.</p>'}`;
     const q=(k,f)=>{const e=o.querySelector(k);if(e)e.onclick=f};
-    q('[data-x]',()=>o.remove());q('[data-ed]',()=>{o.remove();editaCam(id)});
+    q('[data-x]',()=>o.remove());q('[data-ed]',()=>{o.remove();editaCam(id)});q('[data-liq]',()=>liquidaExtra(id,()=>draw(o)));
     q('[data-mp]',()=>{mes=mesMas(mes,-1);draw(o)});q('[data-mn]',()=>{mes=mesMas(mes,1);draw(o)});
     o.querySelectorAll('[data-sel]').forEach(b=>b.onchange=()=>{b.checked?sel.add(b.dataset.sel):sel.delete(b.dataset.sel);draw(o)});
     o.querySelectorAll('[data-tg]').forEach(b=>b.onclick=e=>{e.preventDefault();const k=b.dataset.tg;if(!L.find(f=>f.k===k&&f.out))return;sel.has(k)?sel.delete(k):sel.add(k);draw(o)});

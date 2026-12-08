@@ -539,7 +539,8 @@ let ACCS=[QUICK];let ACC={};
    se metía otra vez en la lista y salían dos tarjetas de la misma cuenta. Ahora el nombre nunca se repite y las cuentas viejas ya cerradas
    (cobradas en una caja anterior) dejan libre su nombre. */
 function nombreLibre(nm){const v=ACC[nm];if(v&&v.hidden&&nm!==QUICK){ACCS=ACCS.filter(x=>x!==nm);delete ACC[nm]}if(!ACC[nm])return nm;let i=2;while(ACC[nm+' ('+i+')']&&!ACC[nm+' ('+i+')'].hidden)i++;const n2=nm+' ('+i+')';if(ACC[n2]){ACCS=ACCS.filter(x=>x!==n2);delete ACC[n2]}return n2}
-function newAcc(name,donde,items,opts={}){if(!ACCS.includes(name))ACCS.push(name);ACC[name]=Object.assign({items:items||{},paid:0,parts:[],donde:donde||'',opened:Date.now(),billed:{},hidden:false},opts)}
+const nuevoIdCuenta=()=>'c'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+function newAcc(name,donde,items,opts={}){if(!ACCS.includes(name))ACCS.push(name);ACC[name]=Object.assign({id:nuevoIdCuenta(),items:items||{},paid:0,parts:[],donde:donde||'',opened:Date.now(),billed:{},hidden:false},opts)}
 ACC[QUICK]={items:{},paid:0,parts:[],donde:'',opened:Date.now(),billed:{},hidden:false};
 const FAV='★ Lo que más sale';
 /* En el programa real esta lista sale sola de las ventas; aquí, la de un día normal */
@@ -581,7 +582,7 @@ let online=true,queued=0,syncMsg='';
 function netHTML(){return online?`<button class="netpill on" id="net" title="Conexión a internet">● Conectado${syncMsg?' · '+syncMsg:''}</button>`:`<button class="netpill off" id="net" title="Sin internet: las ventas se guardan en este aparato">● Sin internet · ${queued} ${queued===1?'venta guardada':'ventas guardadas'} en la pantalla</button>`}
 function drawNet(){online=navigator.onLine!==false;$('#netbox').innerHTML=netHTML()}
 addEventListener('online',drawNet);addEventListener('offline',drawNet);
-const logCobro=(amt,how,who,acc)=>{cajaAbierta();panelSucio=true;COBROS.push({t:Date.now(),acc,amt,how,who:who.nm});if(!online){queued++;drawNet()}};
+const logCobro=(amt,how,who,acc,extra)=>{cajaAbierta();panelSucio=true;COBROS.push(Object.assign({t:Date.now(),acc,amt,how,who:who.nm},ACC[acc]&&ACC[acc].id&&acc!==QUICK?{aid:ACC[acc].id}:{},extra||{}));if(!online){queued++;drawNet()}};
 
 function rankHTML(title){const by={};COBROS.forEach(c=>{by[c.who]=by[c.who]||{n:0,i:0};if(!c.anula)by[c.who].n++;by[c.who].i+=c.amt});const rows=Object.entries(by).sort((a,b)=>b[1].i-a[1].i);const mx=Math.max(1,...rows.map(r=>r[1].i));
  return `<section class="card"><h2>${title}</h2><div class="bd"><div class="bars" style="display:flex;flex-direction:column;gap:12px">${rows.map(([w,v],i)=>`<div style="display:grid;grid-template-columns:110px 1fr 200px;gap:12px;align-items:center;font-size:14px"><b>${i===0?'🥇 ':''}${esc(w)}</b><div style="background:#EEEAE2;border-radius:7px"><div style="height:16px;border-radius:7px;background:var(--accent);width:${v.i/mx*100}%"></div></div><span style="text-align:right;font-variant-numeric:tabular-nums"><b>${eur(v.i)}</b> · ${v.n} cobros</span></div>`).join('')||'<span class="muted">Todavía no hay cobros.</span>'}</div><div class="muted" style="font-size:13px;margin-top:10px">Cada cobro se hace con la clave de quien cobra, así que aquí cuenta lo que ha cobrado cada uno.</div></div></section>`}
@@ -888,8 +889,11 @@ V.tpv=()=>{
     <button class="btn big sea" id="pparts" ${pend>0?'':'disabled'}>Pagar por partes</button>
     ${cur===QUICK&&Object.keys(a.items).length?'<button class="btn" id="tocuenta">Pasar a una cuenta con nombre</button>':''}
     ${cur!==QUICK?`<button class="btn" id="psend" ${MENU.some(m=>m.k&&a.items[m.id])?'':'disabled'}>Enviar comanda</button>`:''}
+    ${cur!==QUICK&&pend>=0.5?`<button class="btn" id="penl" style="border-color:#25D366;color:#128C4A;font-weight:700">Enviar enlace al WhatsApp de la escuela</button>`:''}
+    ${cur!==QUICK&&a.enlace?`<div class="muted" style="font-size:13px;background:#E7F7EE;border-radius:10px;padding:8px 10px">Enlace de pago de ${eur(a.enlace.amt)} enviado a las ${hhmm(a.enlace.t)}: cuando el cliente pague, se apunta solo en Caja como pago online.</div>`:''}
     ${cur!==QUICK&&!ACC[cur].paid?'<button class="btn" id="delacc" style="color:var(--bad);border-color:#E9A6A2">Borrar esta cuenta</button>':''}`
     :`<div class="muted" style="font-size:13px">Si vuelven a pedir, toca productos: la cuenta se pone otra vez en rojo con lo nuevo.</div><button class="btn" id="hideacc">Quitar de la lista</button>`}
+    ${cur!==QUICK&&Object.keys(a.items).length?'<button class="btn sm" id="pcomp">Imprimir cuenta completa</button>':''}
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn sm" id="pcli">★ ${a.cli?'Cambiar cliente':'Cliente'}</button><button class="btn sm" id="pcanje">Canjear vale o código</button></div>
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px"><button class="btn sm" id="pdrawer">Abrir cajón</button><button class="btn sm" id="preimp">Ticket</button><button class="btn sm" id="pfac">Factura</button><button class="btn sm" id="pfalta2" style="color:var(--bad);border-color:#E9A6A2">⚠ Falta</button></div>
     ${tpvMsg?`<div class="status" role="status">${tpvMsg}</div>`:''}
@@ -919,6 +923,8 @@ A.tpv=()=>{
   $('#pdrawer').onclick=()=>{abrirCajon();tpvMsg='Cajón abierto por '+(user?.nm||'—')+' a las '+hhmm()+'.';render()};
   if($('#preimp'))$('#preimp').onclick=()=>{if(!ULTIMO){tpvMsg='Aún no hay ningún ticket hoy.';return render()}imprimirTicket(ULTIMO,false);tpvMsg='Ticket nº '+ULTIMO.n+' enviado a la impresora.';render()};
   $('#pfac').onclick=()=>{location.hash='facturas'};
+  if($('#penl'))$('#penl').onclick=()=>enlaceEscuela(cur);
+  if($('#pcomp'))$('#pcomp').onclick=()=>{imprimirTicket(ticketCompleto(cur),false);tpvMsg='Cuenta completa de '+cur+' enviada a la impresora (no cambia nada de la caja).';render()};
 };
 function openAcc(move){
   modal(`<h2>${move?'Pasar a una cuenta':'Abrir cuenta'}</h2>
@@ -941,13 +947,13 @@ function finish(how,who){
   const tkL=Object.keys(a.items).map(k=>{const n=a.items[k]-(a.billed[k]||0);const m=prod(k);return n>0&&m?[n,m.nm,m.p*n]:null}).filter(Boolean);
   const vid=nextTicket;/* nº de venta = nº de ticket: une las líneas vendidas y sus cobros, para poder corregirla después (2 dic 2026) */
   Object.keys(a.items).forEach(k=>{const n=a.items[k]-(a.billed[k]||0);if(n<=0)return;const m=prod(k);m.r.forEach(([s,q])=>STOCK[s].a=Math.max(0,STOCK[s].a-q*n));SALES.push([h,k,n,m.p*n,a.parts.length?'Por partes':how,vid])});
-  if(how!=='Por partes'){a.parts.push({i:pend,how,who:who.nm});logCobro(pend,how,who,cur)}
+  if(how!=='Por partes'){a.parts.push({i:pend,how,who:who.nm,t:Date.now()});logCobro(pend,how,who,cur,finish.extra)}
   COBROS.forEach(c=>{if(c.acc===cur&&c.vid==null&&c.t>=(a.opened||0)-1)c.vid=vid});
   const nParts=a.parts.length;let fid='';
   if(a.cli){const before=a.cli.k;a.cli.k=Math.round((a.cli.k+pend)*100)/100;const n=Math.floor(a.cli.k/RULES.kioskoCada)-Math.floor(before/RULES.kioskoCada);for(let i=0;i<n;i++){const v=makeVale('alquiler',a.cli.nm,`Kiosko · ${eur(RULES.kioskoCada)} gastados`);fid+=` 🎁 ¡${a.cli.nm} ha llegado a ${eur(Math.floor(a.cli.k/RULES.kioskoCada)*RULES.kioskoCada)}! Vale ${v.code}: 1 h de alquiler en cualquier escuela.`}}
   tpvMsg=`${cur} cobrada: ${eur(tot)}${nParts>1?' en '+nParts+' partes':' · '+how.toLowerCase()}. Cobró ${who.nm}. Ticket nº ${nextTicket}.${online?'':' Guardado en la pantalla: se enviará al volver el wifi.'}${fid}`;
-  ULTIMO={n:nextTicket++,t:Date.now(),cuenta:cur,l:tkL,tot:pend,how:nParts>1?'Por partes':how,who:who.nm};
-  if(PRN.ticket==='siempre')imprimirTicket(ULTIMO,false);
+  ULTIMO={n:nextTicket++,t:Date.now(),cuenta:cur,l:tkL,tot:pend,how:nParts>1?'Por partes':how,who:who.nm};archivaTicket(ULTIMO,cur===QUICK?'':a.id);
+  if(PRN.ticket==='siempre'&&!finish.sinTicket)imprimirTicket(ULTIMO,false);
   if(cur===QUICK){ACC[QUICK]={items:{},paid:0,parts:[],donde:'',opened:Date.now(),billed:{},hidden:false}}
   else{a.paid=tot;a.billed={...a.items};a.sent={};a.paidAt=Date.now();a.paidBy=who.nm;cur=QUICK}
   closeModal();render();
@@ -1087,7 +1093,7 @@ function partsModal(){
       if(tpvNativo()){$('#qrbox').innerHTML='<div class="note">Acerca la tarjeta o el móvil a la tablet…</div>';cobroNFC(amt,r=>{if(r.ok)addPart(amt,'Tarjeta (tablet)',who);else $('#qrbox').innerHTML='<div class="note"><b style="color:var(--bad)">No se ha cobrado.</b> '+esc(r.error||'')+'</div>'});return}
       pantallaCobro('datafono',amt,()=>addPart(amt,'Tarjeta (datáfono)',who),'una parte')})});
   };
-  const addPart=(amt,how,who)=>{a.parts.push({i:amt,how,who:who.nm});logCobro(amt,how.split(' ')[0],who,cur);a.paid=Math.round((a.paid+amt)*100)/100;sel={};if(accTotal(cur)-a.paid<0.005){finish('Por partes',who)}else draw()};
+  const addPart=(amt,how,who)=>{a.parts.push({i:amt,how,who:who.nm,t:Date.now()});logCobro(amt,how.split(' ')[0],who,cur);a.paid=Math.round((a.paid+amt)*100)/100;sel={};if(accTotal(cur)-a.paid<0.005){finish('Por partes',who)}else draw()};
   $('#modal').hidden=false;$('#modal').onclick=e=>{if(e.target===$('#modal')){closeModal();render()}};draw();
 }
 
@@ -1166,7 +1172,9 @@ function verVenta(key){const v=ventasCaja().find(x=>x.k===key);if(!v)return;cons
   <div style="display:flex;justify-content:space-between;font-weight:700"><span>Queda en caja</span><span>${eur(v.amt)}</span></div>
   ${adm&&v.amt>.004?`<label class="f">Motivo (queda anotado en la caja)<input class="inp" id="vmot" maxlength="200" placeholder="Ej.: estaba apuntada también en la cuenta 3 · caña de prueba del ticket"></label>
    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between"><button class="btn" data-close>Cerrar</button><button class="btn" id="vanul" style="border-color:var(--bad,#b3261e);color:var(--bad,#b3261e)">Anular la venta entera (${eur(v.amt)})</button></div>`
-   :`<div style="display:flex;justify-content:flex-end"><button class="btn" data-close>Cerrar</button></div>${!adm?'<p class="muted" style="font-size:12.5px;margin:0">Para corregir una venta tiene que entrar el administrador.</p>':''}`}`);
+   :`<div style="display:flex;justify-content:flex-end"><button class="btn" data-close>Cerrar</button></div>${!adm?'<p class="muted" style="font-size:12.5px;margin:0">Para corregir una venta tiene que entrar el administrador.</p>':''}`}
+  ${L.length?'<button class="btn" id="vimp">Imprimir esta venta</button>':''}`);
+  if($('#vimp'))$('#vimp').onclick=()=>{const t=TKS.find(x=>v.vid!=null&&String(x.n)===String(v.vid));const tk=t?Object.assign({},t,{copia:true}):{n:v.vid!=null?v.vid:'—',t:v.t,cuenta:v.acc,l:L.map(x=>{const m=prod(x[1]);return [x[2],m?m.nm:x[1],x[3]]}),tot:r2(L.reduce((s,x)=>s+x[3],0)),how:[...v.hows].join(' + '),who:[...v.whos].join(', '),copia:true};imprimirTicket(tk,false);closeModal();tpvMsg='Venta enviada a la impresora (copia; la caja no cambia).';render()};
   const mot=()=>(($('#vmot')||{}).value||'').trim();
   $$('[data-vq]').forEach(b=>b.onclick=()=>{const x=SALES[+b.dataset.vq];if(!x||x[2]<1)return;const m=prod(x[1]),pu=r2(x[3]/x[2]);
     x[2]-=1;x[3]=r2(x[3]-pu);devuelveAlmacen(x[1],1);quitaDeCuenta(v.acc,x[1],1,pu);
@@ -1235,9 +1243,9 @@ V.cierre=()=>{
       <div class="muted" style="font-size:13px">Si alguien cobra sin abrir caja, se abre sola con el dinero que se dejó en el último cierre.</div>
     </div></section>`;
   }
-  const ef=cobradoPor(/^Efectivo/),tj=cobradoPor(/^Tarjeta/),tot=r2(COBROS.reduce((a,c)=>a+c.amt,0)),ot=r2(tot-ef-tj);
+  const ef=cobradoPor(/^Efectivo/),tj=cobradoPor(/^Tarjeta/),onl=cobradoPor(/^Online/),tot=r2(COBROS.reduce((a,c)=>a+c.amt,0)),ot=r2(tot-ef-tj-onl);
   return `<div class="status">Caja abierta ${cuandoTxt(CAJA.desde)} por <b>${esc(CAJA.por)}</b> con ${eur(CAJA.fondo)} de fondo${CAJA.auto?' (se abrió sola al primer cobro)':''}. <button class="btn sm pri" id="cfondoadd">Añadir cambio</button> <button class="btn sm" id="cfondoedit">Cambiar fondo</button>${esAdmin()?' <button class="btn sm" id="cdel" style="color:var(--bad);border-color:#E9A6A2">Eliminar esta caja (pruebas)</button>':''}</div>
-  <div class="kpis"><div class="kpi"><div class="l">Cobrado</div><div class="v">${eur(tot)}</div></div><div class="kpi"><div class="l">Efectivo</div><div class="v">${eur(ef)}</div></div><div class="kpi"><div class="l">Tarjeta (datáfono y tablet)</div><div class="v">${eur(tj)}</div></div><div class="kpi"><div class="l">Otros</div><div class="v">${eur(ot)}</div></div><div class="kpi"><div class="l">Cobros</div><div class="v">${COBROS.length}</div></div></div>
+  <div class="kpis"><div class="kpi"><div class="l">Cobrado</div><div class="v">${eur(tot)}</div></div><div class="kpi"><div class="l">Efectivo</div><div class="v">${eur(ef)}</div></div><div class="kpi"><div class="l">Tarjeta (datáfono y tablet)</div><div class="v">${eur(tj)}</div></div>${onl?`<div class="kpi"><div class="l">Pago online (enlace)</div><div class="v">${eur(onl)}</div></div>`:''}<div class="kpi"><div class="l">Otros</div><div class="v">${eur(ot)}</div></div><div class="kpi"><div class="l">Cobros</div><div class="v">${COBROS.length}</div></div></div>
   ${pend}
   ${ventasCajaHTML()}
   <section class="card"><h2>Anotaciones del turno <span class="muted" style="font-weight:400;font-size:13px">opcional · incidencias, descuadres, comentarios</span></h2><div class="bd" style="display:flex;flex-direction:column;gap:10px">
@@ -1640,12 +1648,14 @@ V.historico=()=>{
   <div class="row"><section class="card" style="flex:2 1 520px"><h2>Ventas por hora · hoy</h2><div class="bd"><div class="hours">${hours.map((h,i)=>`<div class="col"><em>${byH[i]?Math.round(byH[i])+' €':''}</em><div class="b ${i===top?'max':''}" style="height:${byH[i]/mx*150}px"></div><span>${h}h</span></div>`).join('')}</div></div></section>
   <section class="card" style="flex:1 1 340px"><h2>Ventas por producto · hoy</h2><div class="tw"><table><thead><tr><th>Producto</th><th class="r">Uds.</th><th class="r">Importe</th></tr></thead><tbody>${rows.map(([k,v])=>`<tr><td>${prod(k).nm}</td><td class="r">${v.u}</td><td class="r">${eur(v.i)}</td></tr>`).join('')}</tbody></table></div></section></div>
   ${rankHTML("Ventas por camarero · hoy")}
+  ${buscaTicketsHTML()}
   <section class="card"><h2>Cajas cerradas</h2><div class="tw"><table><thead><tr><th>Día</th><th>Cerró</th><th class="r">Ventas</th><th class="r">Datáfono</th><th class="r">Al sobre</th><th class="r">Cambio que deja</th><th class="r">Descuadre</th><th>Anotaciones</th><th></th></tr></thead><tbody>
   ${HIST.map((h,hi)=>`<tr><td>${h[0]}</td><td>${esc(h[1])}</td><td class="r">${eur(h[2])}</td><td class="r">${h[7]&&h[7].datafono!=null?eur(h[7].datafono):'—'}</td><td class="r">${h[7]&&h[7].retirado!=null?'<b>'+eur(h[7].retirado)+'</b>':'—'}</td><td class="r">${h[7]?eur(h[7].deja||0):'—'}</td><td class="r">${Math.abs(h[4])<.005?'<span class="pill p-ok">Cuadra</span>':`<span class="pill ${h[4]>0?'p-warn':'p-bad'}">${h[4]>0?'+':''}${eur(h[4])}</span>`}</td><td style="max-width:260px;font-size:13px">${(()=>{const L=notasCaja(h[7]);return L.length?`<span class="pill p-warn">${L.length}</span> ${esc(L[0].txt.slice(0,60))}${L[0].txt.length>60||L.length>1?'…':''}`:'<span class="muted">—</span>'})()}</td><td style="white-space:nowrap">${h[7]?`<button class="btn sm" data-hver="${hi}">Ver</button> <button class="btn sm" data-himp="${hi}">Imprimir</button>`:''}${esAdmin()?` <button class="btn sm" data-hdel="${hi}" style="color:var(--bad);border-color:#E9A6A2">Eliminar</button>`:''}</td></tr>`).join('')}
   </tbody></table></div></section>`;
 };
 
-A.historico=()=>{$$('[data-himp]').forEach(b=>b.onclick=()=>imprimirResumen(HIST[+b.dataset.himp]));
+A.historico=()=>{const q=$('#tkq');if(q){q.onchange=()=>{TKQ=q.value;render()};q.onkeydown=e=>{if(e.key==='Enter'){TKQ=q.value;render()}}}$$('[data-tkv]').forEach(b=>b.onclick=()=>verTicket(b.dataset.tkv));
+  $$('[data-himp]').forEach(b=>b.onclick=()=>imprimirResumen(HIST[+b.dataset.himp]));
   $$('[data-hdel]').forEach(b=>b.onclick=()=>{if(b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='¿Seguro? Pulsa otra vez';setTimeout(()=>{b.dataset.ok='';b.textContent='Eliminar'},6000);return}eliminaCajaCerrada(+b.dataset.hdel)});$$('[data-hver]').forEach(b=>b.onclick=()=>verCierreTab(+b.dataset.hver))};
 /* Ver un cierre del Histórico con sus anotaciones; el administrador puede añadir una anotación después (queda guardada con esa caja). */
 function verCierreTab(hi){const h=HIST[hi];if(!h)return;const x=h[7]||{};
@@ -1767,6 +1777,85 @@ const PK='ohk-impresora';
 let PRN=(()=>{try{return Object.assign({modo:'rawbt',ticket:'siempre',comandas:'misma',col:48,nombre:'OHANA SURF KIOSKO',nif:'',dir:'Playa de las Tres Piedras · Chipiona'},JSON.parse(localStorage.getItem(PK)||'{}'))}catch(e){return {modo:'rawbt',ticket:'siempre',comandas:'misma',col:48,nombre:'OHANA SURF KIOSKO',nif:'',dir:'Playa de las Tres Piedras · Chipiona'}}})();
 const guardaPRN=()=>{try{localStorage.setItem(PK,JSON.stringify(PRN))}catch(e){}};
 let ULTIMO=null; // último ticket, para reimprimir
+/* ===== Tickets completos y buscar tickets (dueño, 8 dic 2026) =====
+   · «Imprimir cuenta completa»: todo lo que ha consumido la cuenta (a.items lleva todo, también lo ya pagado), los descuentos,
+     cada pago, lo pagado y lo pendiente. Va por el id de la cuenta (a.id), así no se mezclan dos cuentas con el mismo nombre.
+     Imprimir no toca cobros, saldo ni caja.
+   · Cada ticket cobrado se guarda en el archivo de tickets de la tablet (ohk-tickets, los últimos 3.000), para buscarlo en
+     Histórico (nº, producto, cuenta o día) e imprimir una copia, también las ventas rápidas ya cobradas. */
+function ticketCompleto(name){const a=ACC[name];const l=Object.keys(a.items).map(k=>{const m=prod(k);return m&&a.items[k]>0?[a.items[k],m.nm,m.p*a.items[k]]:null}).filter(Boolean);
+  const desc=(a.descs||[]).map(d=>[d.lab,d.amt]);if(a.pct)desc.push(['Codigo '+a.pct.code+' '+a.pct.val+'%',accGross(name)*a.pct.val/100]);
+  const tot=accTotal(name);return {completa:true,cuenta:name,abierta:a.opened,t:Date.now(),l,desc,tot,pagos:(a.parts||[]).map(p=>({i:p.i,how:p.how,t:p.t})),pagado:a.paid,pend:Math.max(0,r2(tot-a.paid))}}
+const TKK='ohk-tickets';let TKS=(()=>{try{return JSON.parse(localStorage.getItem(TKK)||'[]')}catch(e){return []}})();
+function archivaTicket(t,aid){try{TKS.unshift(Object.assign({},t,aid?{aid}:{}));TKS=TKS.slice(0,3000);localStorage.setItem(TKK,JSON.stringify(TKS))}catch(e){}}
+function buscaTickets(q){q=norm(String(q||'').trim());const L=TKS.filter(t=>{if(!q)return true;if(String(t.n)===q)return true;const d=new Date(t.t);
+  const txt=norm([t.cuenta===QUICK?'venta rapida directa':t.cuenta,t.how,t.who,d.toLocaleDateString('es-ES'),d.toLocaleDateString('sv-SE'),...t.l.map(x=>x[1])].join(' '));return q.split(/\s+/).every(w=>txt.includes(w))});return L.slice(0,40)}
+function verTicket(n){const t=TKS.find(x=>String(x.n)===String(n));if(!t)return;
+  modal(`<h2>Ticket nº ${t.n}</h2><p class="muted" style="margin:0">${new Date(t.t).toLocaleString('es-ES',{dateStyle:'medium',timeStyle:'short'})} · ${esc(t.cuenta===QUICK?'Venta rápida':'Cuenta '+t.cuenta)} · ${esc(t.how)}${t.who?' · cobró '+esc(t.who):''}</p>
+   <div class="tw"><table><tbody>${t.l.map(([n,nm,imp])=>`<tr><td>${n} × ${esc(nm)}</td><td class="r">${eur(imp)}</td></tr>`).join('')}<tr><td><b>Total</b></td><td class="r"><b>${eur(t.tot)}</b></td></tr></tbody></table></div>
+   <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-close>Cerrar</button><button class="btn pri" id="tkimp">Imprimir copia</button></div>`);
+  $('#tkimp').onclick=()=>{imprimirTicket(Object.assign({},t,{copia:true}),false);closeModal();tpvMsg='Copia del ticket nº '+t.n+' enviada a la impresora.';render()}}
+function buscaTicketsHTML(){const L=buscaTickets(TKQ);return `<section class="card"><h2>Buscar un ticket <span class="muted" style="font-weight:400;font-size:13px">ventas rápidas y cuentas ya cobradas</span></h2><div class="bd" style="display:flex;flex-direction:column;gap:10px">
+  <input class="inp" id="tkq" value="${esc(TKQ)}" placeholder="Nº de ticket, producto, cuenta o día (ej.: 152 · mojito · Javi · 7/12/2026)">
+  ${TKS.length?`<div class="tw"><table><thead><tr><th>Nº</th><th>Cuándo</th><th>Cuenta</th><th>Productos</th><th class="r">Total</th><th></th></tr></thead><tbody>${L.map(t=>`<tr><td>${t.n}</td><td>${new Date(t.t).toLocaleString('es-ES',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'})}</td><td>${esc(t.cuenta===QUICK?'Venta rápida':t.cuenta)}</td><td style="max-width:260px;font-size:13px">${esc(t.l.map(x=>x[0]+'× '+x[1]).join(', '))}</td><td class="r">${eur(t.tot)}</td><td><button class="btn sm" data-tkv="${t.n}">Ver</button></td></tr>`).join('')||'<tr><td colspan="6" class="muted">No hay tickets con eso.</td></tr>'}</tbody></table></div>`:'<p class="muted" style="margin:0">Se guardan desde hoy: cada venta cobrada queda aquí para reimprimirla.</p>'}</div></section>`}
+let TKQ='';
+/* ===== Enlace de cobro al WhatsApp de la escuela (dueño, 8 dic 2026) =====
+   Cuenta que se queda a deber: se crea un enlace de pago de Stripe por el saldo pendiente exacto (api/panel.js, a:'enlace'),
+   y se abre WhatsApp con el número de la escuela y el mensaje listo para reenviarlo al cliente. No hace falta el teléfono del
+   cliente. Cuando Stripe confirma el pago, la tablet lo apunta una sola vez en Caja como «Online» (pago online).
+   Si el saldo de la cuenta cambia o se cobra de otra forma, el enlace anterior se anula en Stripe. */
+const TELESC='ohk-tel-escuela';
+const telEscuela=()=>{try{return localStorage.getItem(TELESC)||''}catch(e){return ''}};
+function pideTelEscuela(sigue){modal(`<h2>WhatsApp de la escuela</h2><p class="muted" style="margin:0">Se guarda una sola vez en esta tablet. Luego se cambia desde aquí mismo.</p>
+  <label class="f">Número de WhatsApp de la escuela<input class="inp" id="tesc" type="tel" inputmode="tel" value="${esc(telEscuela())}" placeholder="Ej.: 600 123 456" style="font-size:20px"></label>
+  <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-close>Cancelar</button><button class="btn pri" id="tescok">Guardar</button></div>`);
+  setTimeout(()=>$('#tesc').focus(),30);
+  $('#tescok').onclick=()=>{const t=telWa($('#tesc').value);if(!t||t.length<9){$('#tesc').focus();return}try{localStorage.setItem(TELESC,t)}catch(e){}closeModal();sigue&&sigue()}}
+const textoEnlace=(amt,url)=>`Hola, te escribimos del kiosko Ohana Tres Piedras. Se quedó pendiente una cuenta de ${eur(amt).replace(/\s*€/,'')} €. Puedes pagarla desde el móvil en este enlace:\n\n${url}\n\n¡Gracias!`;
+async function enlaceEscuela(name){const a=ACC[name];if(!a)return;const pend=r2(accTotal(name)-a.paid);
+  if(!telEscuela())return pideTelEscuela(()=>enlaceEscuela(name));
+  if(!PANEL){tpvMsg='Para crear enlaces de pago, la tablet tiene que estar conectada al panel (Productos y aparatos › Panel).';return render()}
+  if(!(pend>=0.5)){tpvMsg='Stripe no deja cobrar menos de 0,50 €.';return render()}
+  modal(`<h2>Enlace de pago · ${esc(name)}</h2><p>Creando el enlace de ${eur(pend)}…</p>`);
+  let r;try{r=a.enlace&&Math.abs(a.enlace.amt-pend)<0.005&&a.enlace.url?a.enlace:await panelApi('POST','enlace',{acc:name,accId:a.id,amt:pend})}
+  catch(e){modal(`<h2>No se pudo crear el enlace</h2><p>${esc(e.message)}</p><p class="muted" style="font-size:13px">Mira que haya internet. Si dice que falta STRIPE_SECRET_KEY, hay que ponerla en Vercel.</p><div style="display:flex;justify-content:flex-end"><button class="btn" data-close>Cerrar</button></div>`);return}
+  a.enlace={id:r.id,url:r.url,amt:pend,t:a.enlace&&a.enlace.id===r.id?a.enlace.t:Date.now(),test:r.test};guardar();
+  const txt=textoEnlace(pend,r.url),wa='https://wa.me/'+telEscuela()+'?text='+encodeURIComponent(txt);
+  modal(`<h2>Enlace de pago · ${esc(name)}</h2>${r.test?'<div class="note" style="background:#FFF4DC;border-radius:10px;padding:8px 10px;font-size:13px">Stripe está en <b>modo de prueba</b>: el enlace no cobra de verdad (tarjeta de prueba 4242 4242 4242 4242).</div>':''}
+   <p class="muted" style="margin:0">Se abre WhatsApp con el chat de la escuela (${esc(telEscuela())}). Desde allí, reenvía el mensaje al cliente.</p>
+   <pre class="msg" style="white-space:pre-wrap;margin:0">${esc(txt)}</pre>
+   <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn big pri" href="${wa}" target="_blank" rel="noopener" style="flex:2 1 200px;background:#25D366;border-color:#25D366;color:#fff">Abrir WhatsApp de la escuela</a><button class="btn big" id="encp" style="flex:1 1 120px">Copiar</button></div>
+   <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap"><button class="btn sm" id="entel">Cambiar número de la escuela</button><button class="btn" data-close>Cerrar</button></div>`);
+  $('#encp').onclick=()=>{try{navigator.clipboard.writeText(txt);$('#encp').textContent='Copiado'}catch(e){}};
+  $('#entel').onclick=()=>pideTelEscuela(()=>enlaceEscuela(name));
+  tpvMsg='Enlace de '+eur(pend)+' preparado para '+name+'.';enlacesVigila()}
+/* Si el saldo cambia o la cuenta se cobra por otra vía, se anula el enlace. Se reintenta si no hay internet. */
+let ENL_ANULAR=(()=>{try{return JSON.parse(localStorage.getItem('ohk-enl-anular')||'[]')}catch(e){return []}})();
+function enlacesRevisaSaldos(){let cambia=false;ACCS.forEach(n=>{const a=ACC[n];if(!a||!a.enlace)return;const pend=r2(accTotal(n)-a.paid);
+    if(accState(n)==='paid'||Math.abs(pend-a.enlace.amt)>0.005){ENL_ANULAR.push(a.enlace.id);delete a.enlace;cambia=true}});
+  if(cambia){try{localStorage.setItem('ohk-enl-anular',JSON.stringify(ENL_ANULAR))}catch(e){}guardar()}
+  if(ENL_ANULAR.length&&PANEL&&online&&!enlacesRevisaSaldos.va){enlacesRevisaSaldos.va=1;const id=ENL_ANULAR[0];
+    panelApi('POST','enlaceAnula',{id}).then(()=>{ENL_ANULAR=ENL_ANULAR.filter(x=>x!==id);try{localStorage.setItem('ohk-enl-anular',JSON.stringify(ENL_ANULAR))}catch(e){}}).catch(()=>{}).finally(()=>{enlacesRevisaSaldos.va=0;if(ENL_ANULAR.length)setTimeout(enlacesRevisaSaldos,3000)})}}
+/* Pagos online confirmados por Stripe: se apuntan una sola vez (ohk-enl-hechos guarda los ids ya apuntados). */
+let ENL_HECHOS=(()=>{try{return JSON.parse(localStorage.getItem('ohk-enl-hechos')||'[]')}catch(e){return []}})();
+async function enlacesVigila(){if(!PANEL||!online||enlacesVigila.va)return;if(!ACCS.some(n=>ACC[n]&&ACC[n].enlace)&&!enlacesVigila.pend&&Date.now()-(enlacesVigila.ult||0)<10*60e3)return;
+  enlacesVigila.va=1;enlacesVigila.ult=Date.now();
+  try{const r=await panelApi('POST','enlaces',{});const L=r.lista||[];enlacesVigila.pend=L.some(e=>e.st==='activo');
+    for(const e of L){if(e.st!=='pagado')continue;if(ENL_HECHOS.includes(e.id)){panelApi('POST','enlaceAplicado',{id:e.id}).catch(()=>{});continue}
+      if(!$('#modal').hidden)break;/* no se interrumpe a quien está cobrando: se apunta en la siguiente vuelta */
+      apuntaPagoOnline(e);ENL_HECHOS.push(e.id);ENL_HECHOS=ENL_HECHOS.slice(-500);try{localStorage.setItem('ohk-enl-hechos',JSON.stringify(ENL_HECHOS))}catch(x){}
+      panelApi('POST','enlaceAplicado',{id:e.id}).catch(()=>{})}}
+  catch(e){}finally{enlacesVigila.va=0}}
+function apuntaPagoOnline(e){const amt=r2(e.cobrado||e.amt),quien={nm:'Pago online'},n=ACCS.find(x=>ACC[x]&&ACC[x].id===e.accId),extra={online:1,ref:e.pi||e.id};
+  const a=n&&ACC[n],pend=a?r2(accTotal(n)-a.paid):0;
+  if(a&&accState(n)!=='paid'&&amt<=pend+0.005){delete a.enlace;
+    if(amt>=pend-0.005){const prev=cur,tk=PRN.ticket;cur=n;finish.extra=extra;finish.sinTicket=true;try{finish('Online',quien)}finally{finish.extra=null;finish.sinTicket=false}cur=prev!==n&&ACC[prev]?prev:QUICK}
+    else{a.parts.push({i:amt,how:'Online',who:quien.nm,t:Date.now()});logCobro(amt,'Online',quien,n,extra);a.paid=r2(a.paid+amt)}
+    tpvMsg=`💳 Pago online recibido: ${n} ha pagado ${eur(amt)} con el enlace. Apuntado en Caja.`}
+  else{logCobro(amt,'Online',quien,e.acc||'Cuenta',extra);CAJA.notas=CAJA.notas||[];CAJA.notas.push({t:Date.now(),who:'Pago online',txt:`Pago online de ${eur(amt)} de la cuenta «${e.acc}»${e.tarde?' con un enlace ya anulado':''}: la cuenta ya no estaba pendiente por ese importe. Revisar y, si hace falta, devolverlo desde Stripe.`,mom:'turno'});
+    tpvMsg=`💳 Pago online de ${eur(amt)} de «${e.acc}» apuntado en Caja. Ojo: la cuenta ya no debía ese importe; mira la anotación de la caja.`}
+  guardar();marcaPanel&&marcaPanel(true);render()}
+setInterval(()=>{try{enlacesRevisaSaldos();enlacesVigila()}catch(e){}},45e3);
 const plano=t=>String(t).replace(/€/g,'EUR').replace(/·/g,'-').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^\x20-\x7E\n]/g,'');
 const lineaLR=(l,r,w=PRN.col)=>{l=plano(l);r=plano(r);if(l.length+r.length+1>w)l=l.slice(0,w-r.length-1);return l+' '.repeat(Math.max(1,w-l.length-r.length))+r};
 const centro=(t,w=PRN.col)=>{t=plano(t).slice(0,w);return ' '.repeat(Math.floor((w-t.length)/2))+t};
@@ -1802,7 +1891,7 @@ function imprimirHTML(txt){if(window.OhanaTPV&&OhanaTPV.imprimirHTML){try{OhanaT
   const f=document.createElement('iframe');f.style.cssText='position:fixed;width:0;height:0;border:0;right:0;bottom:0';document.body.appendChild(f);
   f.contentDocument.write('<!doctype html><meta charset=utf8><style>@page{size:80mm auto;margin:3mm}body{margin:0;font:12px/1.35 ui-monospace,Menlo,Consolas,monospace;white-space:pre}</style>'+esc(txt));f.contentDocument.close();
   setTimeout(()=>{try{f.contentWindow.print()}catch(e){}setTimeout(()=>f.remove(),4000)},200)}
-function textoTicket(t){const L=[];
+function textoTicket(t){if(t.completa)return textoCompleta(t);const L=[];
   L.push(centro(PRN.nombre));if(PRN.nif)L.push(centro('NIF '+PRN.nif));if(PRN.dir)L.push(centro(PRN.dir));
   L.push(centro('Ticket n. '+t.n+' · '+new Date(t.t).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'})));
   if(t.cuenta&&t.cuenta!==QUICK)L.push(centro('Cuenta: '+t.cuenta));
@@ -1811,7 +1900,19 @@ function textoTicket(t){const L=[];
   L.push('-'.repeat(PRN.col));L.push(lineaLR('TOTAL',eur(t.tot)));
   L.push(lineaLR('IVA incluido (10%)',eur(t.tot-t.tot/1.10)));
   L.push(lineaLR('Pago',t.how));if(t.who)L.push(lineaLR('Le atendio',t.who));
+  if(t.copia)L.push(centro('*** COPIA ***'));
   L.push('');L.push(centro('Gracias. ¡Buen surf!'));return L}
+function textoCompleta(t){const L=[];
+  L.push(centro(PRN.nombre));if(PRN.nif)L.push(centro('NIF '+PRN.nif));if(PRN.dir)L.push(centro(PRN.dir));
+  L.push(centro('CUENTA COMPLETA'));L.push(centro('Cuenta: '+t.cuenta));L.push(centro('Abierta '+new Date(t.abierta).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'})));
+  L.push(centro('Impreso '+new Date(t.t).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'})));
+  L.push('-'.repeat(PRN.col));t.l.forEach(([n,nm,imp])=>L.push(lineaLR(n+' x '+nm,eur(imp))));
+  (t.desc||[]).forEach(([nm,imp])=>L.push(lineaLR(nm,'-'+eur(imp))));
+  L.push('-'.repeat(PRN.col));L.push(lineaLR('TOTAL CONSUMIDO',eur(t.tot)));
+  L.push(lineaLR('IVA incluido (10%)',eur(t.tot-t.tot/1.10)));
+  (t.pagos||[]).forEach(p=>L.push(lineaLR(' Pagado'+(p.t?' '+new Date(p.t).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}):'')+' '+String(p.how||'').split(' ')[0],eur(p.i))));
+  L.push(lineaLR('PAGADO',eur(t.pagado)));L.push(lineaLR('PENDIENTE',eur(t.pend)));
+  L.push('');L.push(centro(t.pend>0.004?'Pendiente de pago':'Cuenta pagada. ¡Gracias!'));return L}
 function imprimirTicket(t,cajon){if(cajon&&PRN.cajonSys)cajonSistema();if(PRN.modo==='ninguno')return;
   if(PRN.modo==='navegador'){imprimirHTML(textoTicket(t).join('\n'));return}
   const L=textoTicket(t);enviar(ESC.ini+(cajon?ESC.cajon:'')+ESC.neg+L[0]+ESC.fneg+'\n'+L.slice(1).join('\n')+ESC.corte)}
@@ -2053,7 +2154,7 @@ function sanea(){
   if(!Array.isArray(ACCS))ACCS=[QUICK];if(!ACC||typeof ACC!=='object')ACC={};
   ACCS=[...new Set(ACCS)].filter(n=>n===QUICK||(ACC[n]&&typeof ACC[n]==='object'));if(!ACCS.includes(QUICK))ACCS.unshift(QUICK);
   if(!ACC[QUICK])ACC[QUICK]={items:{},paid:0,parts:[],donde:'',opened:Date.now(),billed:{},hidden:false};
-  Object.keys(ACC).forEach(n=>{const a=ACC[n];if(!a||typeof a!=='object'){delete ACC[n];return}a.items=a.items||{};a.billed=a.billed||{};a.parts=a.parts||[];a.paid=+a.paid||0;
+  Object.keys(ACC).forEach(n=>{const a=ACC[n];if(!a||typeof a!=='object'){delete ACC[n];return}a.items=a.items||{};a.billed=a.billed||{};a.parts=a.parts||[];a.paid=+a.paid||0;if(!a.id&&n!==QUICK)a.id=nuevoIdCuenta();
     Object.keys(a.items).forEach(k=>{if(!prod(k)||!(a.items[k]>0)){delete a.items[k];delete a.billed[k]}})});
   if(!ACC[cur])cur=QUICK;
 }

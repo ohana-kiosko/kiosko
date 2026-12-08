@@ -17,6 +17,8 @@
 //   POST {a:'dia', f, datos|null}      (dueño)                        -> «Cómo fue el día» y marcas del día (kiosko/dias.json)
 //   POST {a:'config', config}          (dueño)                        -> guarda config.json (sin tocar pedAjuste ni provProd)
 //   POST {a:'pedido', aj, pp}          (dueño o tablet)               -> cambia los ajustes del pedido
+//   POST {a:'enlace', acc, accId, amt} (tablet)                       -> enlace de pago de Stripe por el saldo de una cuenta
+//   POST {a:'enlaces'} / {a:'enlaceAnula', accId|id} / {a:'enlaceAplicado', id}  (tablet) -> estado, anular, ya apuntado en caja
 //   GET  ?a=salud                      (sin clave)                    -> comprueba que el almacén lee y escribe
 //   POST {a:'diag', datos}             (tablet)                       -> diagnóstico de impresora y cajón (kiosko/diag.json)
 //   GET  ?a=diag                       (sin clave)                    -> lo lee Claude: solo datos del aparato (USB, puertos, apps), sin ventas
@@ -50,6 +52,37 @@ const crypto = require('crypto');
 const API_BLOB = 'https://vercel.com/api/blob/';
 const tokBlob = () => process.env.BLOB_READ_WRITE_TOKEN || '';
 const tienda = t => (t.split('_')[3] || '');
+
+// ---- Enlaces de cobro con Stripe (dueño, 8 dic 2026): cuentas que se quedaron a deber; el enlace va al WhatsApp de la escuela,
+// que se lo reenvía al cliente. Usa la misma clave STRIPE_SECRET_KEY que el cobro con la tablet (api/tpv.js).
+// kiosko/enlaces.json = {lista:[{id, acc, accId, amt, plink, price, url, st:'activo'|'anulado'|'pagado', t, pagado, pi, aplicado}]}
+async function stripeApi(metodo, ruta, cuerpo) {
+  const K = process.env.STRIPE_SECRET_KEY;
+  if (!K) throw new Error('Falta STRIPE_SECRET_KEY en Vercel');
+  const r = await fetch('https://api.stripe.com/v1/' + ruta, { method: metodo, headers: { Authorization: 'Bearer ' + K, 'Content-Type': 'application/x-www-form-urlencoded' }, body: cuerpo ? new URLSearchParams(cuerpo).toString() : undefined });
+  const j = await r.json();
+  if (!r.ok) throw new Error('Stripe: ' + ((j.error && j.error.message) || r.status));
+  return j;
+}
+const leeEnlaces = async () => { const x = await leer('kiosko/enlaces.json'); return x && Array.isArray(x.lista) ? x : { lista: [] }; };
+async function anulaEnlace(e) {
+  if (e.st !== 'activo') return;
+  try { await stripeApi('POST', 'payment_links/' + encodeURIComponent(e.plink), { active: 'false' }); } catch (err) { console.error('anular', e.id, err.message); }
+  e.st = 'anulado'; e.anulado = Date.now();
+}
+// Mira en Stripe si alguien pagó (también los anulados de los últimos 3 días: alguien pudo empezar a pagar justo antes).
+async function revisaEnlaces(E) {
+  const ahora = Date.now();
+  for (const e of E.lista) {
+    if (e.st === 'pagado') continue;
+    if (e.st === 'anulado' && ahora - (e.anulado || 0) > 3 * 864e5) continue;
+    try {
+      const r = await stripeApi('GET', 'checkout/sessions?limit=3&status=complete&payment_link=' + encodeURIComponent(e.plink));
+      const s = (r.data || []).find(x => x.payment_status === 'paid');
+      if (s) { e.tarde = e.st === 'anulado' ? 1 : undefined; e.st = 'pagado'; e.pagado = (s.created || 0) * 1000 || ahora; e.pi = s.payment_intent || s.id; e.cobrado = (s.amount_total || 0) / 100; if (e.tarde) delete e.anulado; else delete e.tarde; }
+    } catch (err) { console.error('revisar', e.id, err.message); }
+  }
+}
 
 async function leer(ruta) {
   const t = tokBlob();
@@ -333,6 +366,48 @@ module.exports = async (req, res) => {
       } catch (e) { console.error('Archivo', e.message); }
       await escribir('kiosko/estado.json', d);
       return res.status(200).json({ ok: true, t: d.recibido });
+    }
+    // Crea el enlace de cobro del saldo pendiente de una cuenta. Anula los anteriores de la misma cuenta.
+    if (b.a === 'enlace' && q === 'tpv') {
+      const amt = Math.round(+b.amt * 100), accId = String(b.accId || '').slice(0, 80), acc = String(b.acc || '').slice(0, 60);
+      if (!(amt >= 50) || !accId) return res.status(400).json({ error: 'Importe o cuenta no válidos (mínimo 0,50 €)' });
+      const E = await leeEnlaces();
+      for (const e of E.lista) if (e.accId === accId) await anulaEnlace(e);
+      const id = 'e' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
+      const nom = 'Cuenta ' + (acc || '') + ' · Kiosko Ohana Tres Piedras';
+      const pr = await stripeApi('POST', 'prices', { currency: 'eur', unit_amount: String(amt), 'product_data[name]': nom.slice(0, 120) });
+      const pl = await stripeApi('POST', 'payment_links', {
+        'line_items[0][price]': pr.id, 'line_items[0][quantity]': '1',
+        'restrictions[completed_sessions][limit]': '1',
+        'metadata[eid]': id, 'metadata[acc]': acc, 'metadata[accId]': accId,
+        'payment_intent_data[description]': nom.slice(0, 200), 'payment_intent_data[metadata][eid]': id,
+        'after_completion[type]': 'hosted_confirmation',
+        'after_completion[hosted_confirmation][custom_message]': '¡Gracias! Pago recibido en el kiosko Ohana Tres Piedras.',
+      });
+      E.lista.push({ id, acc, accId, amt: amt / 100, plink: pl.id, price: pr.id, url: pl.url, st: 'activo', t: Date.now(), test: !pl.livemode });
+      E.lista = E.lista.filter(e => e.st === 'activo' || !e.aplicado || Date.now() - (e.pagado || e.anulado || e.t) < 60 * 864e5).slice(-500);
+      await escribir('kiosko/enlaces.json', E);
+      return res.status(200).json({ id, url: pl.url, amt: amt / 100, test: !pl.livemode });
+    }
+    // Anula el enlace de una cuenta (el saldo cambió o se cobró de otra forma).
+    if (b.a === 'enlaceAnula' && q === 'tpv') {
+      const E = await leeEnlaces();let n = 0;
+      for (const e of E.lista) if ((b.id && e.id === b.id) || (b.accId && e.accId === b.accId)) { if (e.st === 'activo') n++; await anulaEnlace(e); }
+      await escribir('kiosko/enlaces.json', E);
+      return res.status(200).json({ ok: true, anulados: n });
+    }
+    // La tablet pregunta qué enlaces se han pagado y aún no ha apuntado en caja.
+    if (b.a === 'enlaces' && (q === 'tpv' || q === 'dueno')) {
+      const E = await leeEnlaces();
+      await revisaEnlaces(E);
+      await escribir('kiosko/enlaces.json', E);
+      return res.status(200).json({ lista: E.lista.filter(e => e.st === 'activo' || (e.st === 'pagado' && !e.aplicado)).map(e => ({ id: e.id, acc: e.acc, accId: e.accId, amt: e.amt, st: e.st, url: e.url, pagado: e.pagado, cobrado: e.cobrado, pi: e.pi, tarde: e.tarde })) });
+    }
+    // La tablet ya apuntó el cobro en caja: no se vuelve a dar.
+    if (b.a === 'enlaceAplicado' && q === 'tpv') {
+      const E = await leeEnlaces();const e = E.lista.find(x => x.id === b.id);
+      if (e) { e.aplicado = Date.now(); await escribir('kiosko/enlaces.json', E); }
+      return res.status(200).json({ ok: !!e });
     }
     if (b.a === 'vivo' && q === 'tpv') {
       const d = b.datos;

@@ -542,15 +542,28 @@ const buenT=t=>t==='sol'||t==='nubes';
 /* Registro: lo apuntado agrupado por tipo de día, temporada y tiempo (mediana). */
 function registroNec(){const G={};Object.entries(DIAS).forEach(([d,x])=>{if(x.cam==null||d>ymd(Date.now()))return;const t=tiempoDe(d);const k=claseDia(d)+'|'+temporada(d)+'|'+(t?(buenT(t)?'b':'m'):'?');(G[k]||(G[k]={k,L:[]})).L.push(+x.cam)});
   return Object.values(G).map(g=>{const s=g.L.slice().sort((a,b)=>a-b);const [c,te,ti]=g.k.split('|');return {c,te,ti,n:g.L.length,min:s[0],max:s[s.length-1],med:s[Math.floor((s.length-1)/2)]}}).sort((a,b)=>b.med-a.med||b.n-a.n)}
+/* € de caja que lleva cada camarero (aprendido, dueño 9 dic 2026: «ir viendo, según el volumen de ventas, cuántos camareros voy
+   poniendo; cuando tengamos un año completo, que el calendario me avise de lo que necesito cada día»). Mediana de caja ÷ camareros
+   de los días pasados; si hay 5 o más días con «hacían falta» apuntado, solo esos. */
+function eurCam(){const D=datosDias().D,hoy=ymd(Date.now());const L=Object.values(D).filter(y=>y.v>0&&y.d<hoy&&!y.abierta);
+  const ap=L.filter(y=>DIAS[y.d]&&DIAS[y.d].cam>0),use=ap.length>=5?ap:L.filter(y=>necDe(y.d)>0);if(use.length<3)return null;
+  const r=use.map(y=>y.v/necDe(y.d)).sort((a,b)=>a-b);return {e:r[Math.floor((r.length-1)/2)],n:use.length,ap:ap.length>=5}}
+const primerDia=()=>{const k=Object.values(datosDias().D).filter(y=>y.v>0).map(y=>y.d).sort();return k[0]||null};
 /* Previsión de un día: los días pasados de la misma clase (y temporada; y tiempo si se sabe). */
 function prevision(d,U){const D=datosDias().D,hoy=ymd(Date.now()),c=claseDia(d),t=temporada(d),ti=tiempoDe(d);
-  let L=Object.values(D).filter(y=>y.v>0&&y.d<hoy&&!y.abierta&&claseDia(y.d)===c&&temporada(y.d)===t);
+  /* Primero, el mismo momento del año anterior (±10 días, misma clase de día): con un año de registro, la previsión sale de ahí. */
+  const ref=masDias(d,-364),ok=y=>y.v>0&&y.d<hoy&&!y.abierta&&claseDia(y.d)===c;
+  let A=Object.values(D).filter(y=>ok(y)&&y.d>=masDias(ref,-10)&&y.d<=masDias(ref,10));
+  let L=A.length?A:Object.values(D).filter(y=>ok(y)&&temporada(y.d)===t);
   if(ti){const malo=x=>x==='lluvia'||x==='viento';const L2=L.filter(y=>{const z=tiempoDe(y.d);return z&&malo(z)===malo(ti)});if(L2.length>=2)L=L2}
   if(L.length<2)L=Object.values(D).filter(y=>y.v>0&&y.d<hoy&&!y.abierta&&temporada(y.d)===t&&(c==='semana'?claseDia(y.d)==='semana':claseDia(y.d)!=='semana'));
   L.sort((a,b)=>a.d<b.d?1:-1);L=L.slice(0,10);if(!L.length)return null;
   const med=a=>{const s=a.slice().sort((x,y)=>x-y);return s.length?s[Math.floor((s.length-1)/2)]:0};
-  const v=med(L.map(y=>y.v)),n=Math.max(1,Math.round(med(L.map(y=>necDe(y.d)||1)))),p=med(L.map(y=>y.p)),dj=L.filter(y=>y.deja!=null);
-  return {L,v,n,p,deja:dj.length?med(dj.map(y=>y.deja)):null,val:v>=U.hi?'fuerte':v<=U.lo?'flojo':'normal'}}
+  const v=med(L.map(y=>y.v)),Ap=L.filter(y=>DIAS[y.d]&&DIAS[y.d].cam!=null),EC=eurCam();
+  /* Camareros: lo apuntado en esos días parecidos; si no hay, por volumen (caja esperada ÷ € por camarero aprendido); si tampoco, los que ficharon. */
+  const n=Ap.length?Math.max(1,Math.round(med(Ap.map(y=>+DIAS[y.d].cam)))):EC?Math.max(1,Math.round(v/EC.e)):Math.max(1,Math.round(med(L.map(y=>y.n||1)))),
+    como=Ap.length?'ap':EC?'vol':'fich',anio=!!A.length,p=med(L.map(y=>y.p)),dj=L.filter(y=>y.deja!=null);
+  return {L,v,n,como,anio,p,deja:dj.length?med(dj.map(y=>y.deja)):null,val:v>=U.hi?'fuerte':v<=U.lo?'flojo':'normal'}}
 function costeHora(id){const x=id&&camDe(id);if(x&&x.cmes>0){const h=ordDe(x,lunesDe(ymd(Date.now())))*52/12;if(h>0)return x.cmes/h}return config().extra||10}
 const tdTiempo=d=>{const t=tiempoDe(d);return t?TIEMPOS[t][0]:''};
 
@@ -566,12 +579,25 @@ function vCalendario(){const hoy=ymd(Date.now()),U=umbrales();const mes=CMES||ho
       <span class="cl-n" style="${fi?'color:#B4443A;font-weight:800':''}">${i}</span><span class="cl-t">${tdTiempo(d)}</span>
       <span class="cl-m">${fi?'F':ss?'SS':pu?'P':''}</span><span class="cl-v">${y&&y.v>0&&!fu?Math.round(y.v)+' €':''}</span>${n?`<span class="cl-c">${n}👤</span>`:''}</button>`}
   const mv=k=>{const x=new Date(Y,M-1+k,15);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')};
-  return `<section class="card"><div class="row" style="align-items:center"><button class="btn sm" data-cm="${mv(-1)}" aria-label="Mes anterior">‹</button><h2 style="margin:0;flex:1;text-align:center">${esc(mesTxt(mes))}</h2><button class="btn sm" data-cm="${mv(1)}" aria-label="Mes siguiente">›</button></div>
+  return `${vProximos()}<section class="card"><div class="row" style="align-items:center"><button class="btn sm" data-cm="${mv(-1)}" aria-label="Mes anterior">‹</button><h2 style="margin:0;flex:1;text-align:center">${esc(mesTxt(mes))}</h2><button class="btn sm" data-cm="${mv(1)}" aria-label="Mes siguiente">›</button></div>
    <div class="row" style="gap:6px;justify-content:center;margin-top:8px">${['2026','2027'].map(a=>`<button class="btn sm ${String(Y)===a?'pri':''}" data-cm="${a===String(Y)?mes:a+'-'+(a===hoy.slice(0,4)?hoy.slice(5,7):'01')}">${a}</button>`).join('')}${mes!==hoy.slice(0,7)?`<button class="btn sm" data-cm="${hoy.slice(0,7)}">Hoy</button>`:''}</div>
    <div class="cl-g cl-h">${['L','M','X','J','V','S','D'].map(x=>`<div>${x}</div>`).join('')}</div><div class="cl-g">${cel}</div>
    <div class="cl-ley">${Object.entries(VAL).map(([k,[t,c,b]])=>`<span><i style="background:${b};border-color:${c}"></i>${t}</span>`).join('')}<span><i style="border:2px dashed #999"></i>Previsto</span><span><b style="color:#B4443A">F</b> festivo · <b>P</b> puente · <b>SS</b> Semana Santa</span></div>
    <p class="muted" style="font-size:12.5px;margin:6px 0 0">Fuerte: más de ${eur(U.hi)} de caja · flojo: menos de ${eur(U.lo)}${U.est?' (aún pocos días: se afinará solo)':''}. Toca un día para verlo o prepararlo.</p>
    ${td?`<div class="kpis" style="margin-top:10px"><div class="kpi"><div class="l">Caja del mes</div><div class="v">${eur(Math.round(tv))}</div></div><div class="kpi"><div class="l">Días abiertos</div><div class="v">${td}</div></div><div class="kpi"><div class="l">Gasto de personal</div><div class="v">${eur(Math.round(tp))}</div></div></div>`:''}</section>${vRegistroNec()}`}
+/* Aviso de los próximos días: los camareros que harán falta (lo que hayas puesto en el día, o la previsión) frente a los turnos
+   puestos en «Horario» ese día. */
+function proximos(n){const hoy=ymd(Date.now()),U=umbrales(),c=config(),out=[],usa=(c.horario||[]).some(h=>h.f>=hoy&&h.f<=masDias(hoy,n-1));for(let i=0;i<n;i++){const d=masDias(hoy,i),y=datosDias().D[d];if(i===0&&y&&y.v>0&&!y.abierta)continue;
+  const pr=prevision(d,U),x=DIAS[d]||{},nec=x.cam!=null?+x.cam:pr?pr.n:null;if(nec==null)continue;
+  const pu=new Set((c.horario||[]).filter(h=>h.f===d).map(h=>h.p)).size;out.push({d,pr,nec,pu,usa,falta:usa?Math.max(0,nec-pu):0,val:x.val||(pr&&pr.val)})}return out}
+function avisoPersonal(){let P=[];try{P=proximos(7).filter(z=>z.falta)}catch(e){}if(!P.length)return '';
+  return `<section class="card" style="border-color:#B4443A"><h2>Faltan camareros</h2><ul class="bl-ul">${P.map(z=>`<li><div>${esc(diaCorto(z.d))}${fiesta(z.d)?' · '+esc(fiesta(z.d)):puente(z.d)?' · puente':''}<small>harán falta ${z.nec}, con turno ${z.pu}</small></div><b style="color:#B4443A">faltan ${z.falta}</b></li>`).join('')}</ul>
+   <button class="btn sm" data-ircal style="margin-top:8px">Ver en el calendario</button></section>`}
+function vProximos(){const P=proximos(14);if(!P.length)return '';const EC=eurCam(),pd=primerDia(),anio=pd&&masDias(pd,365)<=ymd(Date.now());
+  return `<section class="card"><h2>Próximos 14 días</h2><p class="muted" style="font-size:13px;margin:4px 0 8px">Camareros que harán falta y los que tienen turno puesto en «Horario».</p>
+   <ul class="bl-ul">${P.map(z=>`<li data-cd="${z.d}" style="cursor:pointer"><div><b><i class="cl-dot" style="background:${z.val?VAL[z.val][1]:'#999'}"></i>${esc(diaCorto(z.d))}</b>${fiesta(z.d)?` <span class="pill" style="background:#F8DEDB;color:#8A2A22">${esc(fiesta(z.d))}</span>`:puente(z.d)?' <span class="pill p-mute">Puente</span>':''}<small>${tdTiempo(z.d)} ${z.pr?'caja esperada '+eur(Math.round(z.pr.v)):''}${DIAS[z.d]&&DIAS[z.d].cam!=null?' · lo pusiste tú':''}</small></div>
+     <b style="${z.falta?'color:#B4443A':''}">${z.nec} 👤${z.falta?`<small style="color:#B4443A;font-weight:700">faltan ${z.falta}</small>`:`<small>${z.usa?z.pu+' con turno':'sin horario puesto'}</small>`}</b></li>`).join('')}</ul>
+   <p class="muted" style="font-size:12.5px;margin:8px 0 0">${EC?`Aprendido: cada camarero lleva unos ${eur(Math.round(EC.e))} de caja (${EC.n} días${EC.ap?' con «hacían falta» apuntado':''}). `:''}${anio?'Ya hay un año de registro: la previsión mira el mismo momento del año pasado.':pd?`Cuando haya un año de registro (${esc(diaCorto(masDias(pd,365)))} ${masDias(pd,365).slice(0,4)}), la previsión mirará el mismo momento del año pasado; hasta entonces, días parecidos.`:''}</p></section>`}
 function vRegistroNec(){const R=registroNec();const TT={b:'☀️ buen tiempo',m:'🌧️ mal tiempo','?':'tiempo sin apuntar'};
   return `<section class="card"><h2>Camareros que hacen falta</h2><p class="muted" style="font-size:13px;margin:4px 0 8px">Lo que has apuntado en cada día, junto: así sabes el año que viene cuántos poner según el día y el tiempo. Se apunta tocando un día del calendario.</p>
    ${R.length?`<ul class="bl-ul">${R.map(g=>`<li><div>${CLASE_TXT[g.c]} · ${TT[g.ti]}<small>${TEMP_TXT[g.te]} · ${g.n} ${g.n===1?'día apuntado':'días apuntados'}${g.min!==g.max?` · de ${g.min} a ${g.max}`:''}</small></div><b>${g.med} 👤</b></li>`).join('')}</ul>`:'<p class="muted" style="margin:0">Todavía no has apuntado ninguno.</p>'}</section>`}
@@ -585,7 +611,8 @@ function fichaCal(d){const hoy=ymd(Date.now()),U=umbrales(),D=datosDias().D,y=D[
   const cuentaPlan=()=>{const v=pr?pr.v:0,gp=cam*horas*ch,mr=datosDias().RM;const deja=v&&mr!=null?v/(1+IVAV)-v*mr-gp:null;return {gp,deja}};
   hoja(`<div class="row"><h3>${esc(diaTxt(d))} ${d.slice(0,4)}</h3><button class="btn sm" data-x>Cerrar</button></div>
    <div class="row" style="gap:6px">${etiquetas}</div>
-   ${fu?(pr?`<section class="card"><h2>Previsión</h2><div class="kpis"><div class="kpi" style="background:${VAL[pr.val][2]}"><div class="l">Día</div><div class="v" style="color:${VAL[pr.val][1]}">${VAL[pr.val][0]}</div></div><div class="kpi"><div class="l">Caja esperada</div><div class="v">${eur(Math.round(pr.v))}</div></div><div class="kpi"><div class="l">Camareros esos días</div><div class="v">${pr.n}</div></div></div>
+   ${fu?(pr?`<section class="card"><h2>Previsión</h2><div class="kpis"><div class="kpi" style="background:${VAL[pr.val][2]}"><div class="l">Día</div><div class="v" style="color:${VAL[pr.val][1]}">${VAL[pr.val][0]}</div></div><div class="kpi"><div class="l">Caja esperada</div><div class="v">${eur(Math.round(pr.v))}</div></div><div class="kpi"><div class="l">Camareros que harán falta</div><div class="v">${pr.n}</div></div></div>
+      <p class="muted" style="font-size:12.5px;margin:6px 0 0">${pr.como==='ap'?'Lo que apuntaste en esos días.':pr.como==='vol'?`Por volumen: unos ${eur(Math.round(eurCam().e))} de caja por camarero.`:'Los que ficharon esos días.'}${pr.anio?' Mira el mismo momento del año pasado.':''}</p>
       <p class="muted" style="font-size:13px;margin:8px 0 4px">Sale de ${pr.L.length} ${pr.L.length===1?'día parecido':'días parecidos'}:</p>
       <ul class="bl-ul">${pr.L.map(z=>{const vv=valDe(z.d,U);return `<li data-cd2="${z.d}" style="cursor:pointer"><div><b><i class="cl-dot" style="background:${vv?VAL[vv][1]:'#999'}"></i>${esc(diaCorto(z.d))} ${z.d.slice(0,4)}</b><small>${tdTiempo(z.d)} ${DIAS[z.d]&&DIAS[z.d].cam!=null?`hacían falta ${DIAS[z.d].cam} (vinieron ${z.n||0})`:`${z.n||0} ${z.n===1?'camarero':'camareros'}`} · personal ${eur(Math.round(z.p))}</small></div><b>${eur(Math.round(z.v))}</b></li>`}).join('')}</ul></section>`:'<p class="muted">Aún no hay días parecidos con caja para prever este.</p>')
     +`<section class="card"><h2>Lo que voy a poner</h2>
@@ -692,12 +719,12 @@ const haceS=t=>{const s=Math.round((Date.now()-t)/1000);if(s<60)return 'hace '+M
 const viejo=()=>{if(!VIVO)return true;const a=Date.now()-(VIVO.recibido||VIVO.t);return a>(MODO==='redis'?4*60e3:50*60e3)};
 
 function vDirecto(){
-  if(!VIVO)return `<div class="note">Todavía no llegan datos en directo de la tablet. Cierra y vuelve a abrir la app del kiosko en la tablet para que cargue la versión nueva; en unos minutos aparece aquí lo que pasa en caja.</div>${EST?vCajaAntigua():''}`;
+  if(!VIVO)return avisoPersonal()+`<div class="note">Todavía no llegan datos en directo de la tablet. Cierra y vuelve a abrir la app del kiosko en la tablet para que cargue la versión nueva; en unos minutos aparece aquí lo que pasa en caja.</div>${EST?vCajaAntigua():''}`;
   const v=VIVO,k=v.caja||{},C=v.cobros||[];const ab=!!k.abierta;
   const S=re=>r2(C.filter(c=>tipoPago(c.how)===re).reduce((a,c)=>a+c.amt,0));const ef=S('ef'),tj=S('tj'),ot=S('ot'),tot=r2(ef+tj+ot);
   const ret=r2((v.retiradas||[]).reduce((a,x)=>a+(+x.amt||0),0));const cajon=r2((+k.fondo||0)+ef-ret);const pend=r2((v.cuentas||[]).reduce((a,x)=>a+x.p,0));
   const vivoTxt=`<span class="dot ${viejo()?'off':''}"></span>Datos de la tablet <b id="vh">${haceS(v.recibido||v.t)}</b>`;
-  let h=`<section class="card"><div class="row"><h2 style="margin:0">${ab?'Caja abierta':'Caja cerrada'}</h2><span class="sp"></span>${ab?`<span class="pill p-ok">desde las ${hhmm(k.desde)}</span>`:'<span class="pill p-mute">cerrada</span>'}</div>
+  let h=avisoPersonal()+`<section class="card"><div class="row"><h2 style="margin:0">${ab?'Caja abierta':'Caja cerrada'}</h2><span class="sp"></span>${ab?`<span class="pill p-ok">desde las ${hhmm(k.desde)}</span>`:'<span class="pill p-mute">cerrada</span>'}</div>
    <p class="muted" style="margin:6px 0 0;font-size:13px">${vivoTxt}${ab?` · la abrió ${esc(k.por||'—')} con ${eur(k.fondo)} de cambio`:''}</p>
    ${viejo()&&ab?`<div class="note" style="margin-top:8px">La tablet no manda datos desde ${hace(v.recibido||v.t)}. Mira que esté encendida, con internet y con el kiosko abierto.</div>`:''}
    ${MODO!=='redis'?`<p class="muted" style="margin:6px 0 0;font-size:12.5px">Ahora llega cada 10-20 min (almacén gratis). Para verlo cada 30 s, mira «Ajustes».</p>`:''}</section>`;
@@ -737,7 +764,7 @@ let MASV=false,TODOS=false;
 function vCajaAntigua(){const k=EST.caja;return k&&k.abierta?`<section class="card"><h2>Caja abierta (datos de ${hace(EST.t)})</h2><div class="kpis"><div class="kpi big"><div class="l">Cobrado</div><div class="v">${eur(k.total)}</div></div><div class="kpi"><div class="l">Efectivo</div><div class="v">${eur(k.ef)}</div></div><div class="kpi"><div class="l">Tarjeta</div><div class="v">${eur(k.tj)}</div></div></div></section>`:''}
 function vPedResumen(){const P=(VIVO&&VIVO.pedidos)||{};const n=Object.values(P).reduce((a,l)=>a+l.length,0);if(!n)return '';
   return `<section class="card"><div class="row"><h2 style="margin:0">Hay ${n} ${n===1?'cosa':'cosas'} por pedir</h2><span class="sp"></span><button class="btn sm pri" data-tab="pedidos">Ver pedidos</button></div></section>`}
-function aDirecto(){activaGraf();const m=$('#masv');if(m)m.onclick=()=>{MASV=!MASV;pinta()};const t=$('#todos');if(t)t.onclick=()=>{TODOS=!TODOS;pinta()}}
+function aDirecto(){activaGraf();const ic=$('[data-ircal]');if(ic)ic.onclick=()=>{TAB='balance';BSEC='cal';lsP('ohp-bsec','cal');pinta();scrollTo(0,0)};const m=$('#masv');if(m)m.onclick=()=>{MASV=!MASV;pinta()};const t=$('#todos');if(t)t.onclick=()=>{TODOS=!TODOS;pinta()}}
 
 /* ---------- Pedidos (dueño, 23 nov 2026: «una pestaña para la falta, todo lo que hay que pedir; enlazar el móvil de cada proveedor y
    mandarlo desde aquí con un clic»). La lista la manda la tablet; los teléfonos puestos aquí se guardan en config.provTel y la tablet

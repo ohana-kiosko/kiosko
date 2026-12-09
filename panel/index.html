@@ -163,7 +163,7 @@ const hace=t=>{if(!t)return 'nunca';const m=Math.round((Date.now()-t)/60000);if(
 /* Espacio del camarero (fase 4, 30 nov 2026): el mismo panel, entrando con su nombre y la clave del móvil que le pone Dirección.
    Solo recibe sus datos (GET ?a=yo) y ve una pantalla: horario previsto, horas trabajadas y horas extra, cada cosa aparte,
    y un formulario para apuntar horas trabajadas o extra. Dirección las revisa en Camareros. */
-let AVISOS=[], IMGC={}, REGS=[], YO=null, SEMY=lunesDe(ymd(Date.now())), MESY=ymd(Date.now()).slice(0,7), LOGM=/camarero/.test(location.search)?'cam':(lsG('ohp-logm')||'dueno');
+let CTAS=[], CTAST=null, AVISOS=[], IMGC={}, REGS=[], YO=null, SEMY=lunesDe(ymd(Date.now())), MESY=ymd(Date.now()).slice(0,7), LOGM=/camarero/.test(location.search)?'cam':(lsG('ohp-logm')||'dueno');
 const esCam=()=>!!(TOK&&TOK.startsWith('cam_'));
 const minHM=(d,h)=>{const a=d.split(':').map(Number),b=h.split(':').map(Number);let m=(b[0]*60+b[1])-(a[0]*60+a[1]);if(m<=0)m+=1440;return m};
 const ST_REG={pend:['p-warn','Sin revisar'],ok:['p-ok','Revisado'],no:['p-bad','Rechazado']};
@@ -213,7 +213,7 @@ let HUELLA=null;const huellaPanel=async()=>{const t=await (await fetch(location.
 huellaPanel().then(h=>{HUELLA=h}).catch(()=>{});
 async function miraVersion(){if(!HUELLA||document.querySelector('.sheet'))return;try{const h=await huellaPanel();if(h!==HUELLA){toast('Hay una versión nueva del panel. Cargando…');setTimeout(()=>location.reload(),600)}}catch(e){}}
 async function carga(){if(cargando)return;cargando=true;error='';miraVersion();pinta();
-  try{if(esCam()){const r=await api('GET','yo');EST=r.estado;CFG=r.config||{};YO=r.yo;REGS=r.registros||[];AVISOS=r.avisos||[]}
+  try{if(esCam()){const r=await api('GET','yo');EST=r.estado;CFG=r.config||{};YO=r.yo;REGS=r.registros||[];AVISOS=r.avisos||[];CTAS=r.cuentas||[];CTAST=r.vivoT||null}
     else{const r=await api('GET','todo');EST=r.estado;CFG=r.config||{};VIVO=r.vivo||null;REGS=r.registros||[];AVISOS=r.avisos||[];DIAS=r.dias||{};const m=r.modo||'blob';if(m!==MODO){MODO=m;relojVivo()}}}catch(e){error=e.message}
   cargando=false;pinta()}
 async function guardaCfg(msg){const c=config();const copia=Object.assign({},c);delete copia.sinGuardar;
@@ -252,6 +252,38 @@ function pinta(){DDC=null;
 }
 
 /* ---------- Mi espacio (camarero) ---------- */
+/* ===== Cuentas por cobrar desde el móvil (dueño, 9 dic 2026) =====
+   «Tanto yo como cualquier camarero pueda mandarle rápidamente un mensaje con un enlace de pago para pagar la cuenta que hay
+   pendiente… a veces suena más violento que lo pida yo, a que lo pidan ellos (“oye, que no puedo dejar una cuenta abierta, que si no
+   me riñen”)… también desde casa.» Las cuentas son las que sube la tablet (vivo.cuentas). El enlace lo crea el servidor por el
+   importe que tiene la tablet (a:'enlaceCuenta'); el mensaje sale del WhatsApp de quien lo manda. Cuando el cliente paga, la tablet
+   lo apunta en Caja como pago online y la cuenta queda cobrada. */
+function vCuentasCobrar(L,t,dir){const M=(L||[]).filter(x=>x&&x.p>0);
+  return `<section class="card"><h2>Cuentas por cobrar (${M.length})</h2>${t?`<p class="muted" style="font-size:12.5px;margin:2px 0 8px">Datos de la tablet ${haceS(t)}.</p>`:''}
+   ${M.length?`<div class="list">${M.map(x=>`<div class="it" style="cursor:default;flex-wrap:wrap;gap:8px"><div class="sp"><div class="t">${esc(x.n)}${x.cli?` <span class="pill p-mute">★ ${esc(x.cli)}</span>`:''}${x.enl?' <span class="pill p-ok">enlace activo</span>':''}</div>
+     <div class="s">${x.u} ${x.u===1?'cosa':'cosas'} · total ${eur(x.t)}${x.o?' · abierta '+(ymd(x.o)===ymd(Date.now())?'a las '+hhmm(x.o):diaCorto(ymd(x.o))):''}${x.d?' · '+esc(x.d):''}</div></div>
+     <div class="n" style="display:flex;align-items:center;gap:8px"><b style="font-size:17px">${eur(x.p)}</b>${x.id&&x.p>=0.5?`<button class="btn sm pri" data-cob="${esc(x.id)}" style="background:#25D366;border-color:#25D366;color:#fff">Enviar enlace</button>`:''}</div></div>`).join('')}</div>`
+   :'<p class="muted" style="margin:0">No hay cuentas pendientes de cobrar.</p>'}</section>`}
+function activaCobrar(L){$$('[data-cob]').forEach(b=>b.onclick=()=>{const c=(L||[]).find(x=>x.id===b.dataset.cob);if(c)cobraCuenta(c)})}
+function textoCobro(amt,url){const im=eur(amt).replace(/\s*€/,'')+' €';
+  if(esCam()&&YO){const nm=String(YO.nm||'').split(' ')[0];return `Hola, soy ${nm} del kiosko Ohana Tres Piedras 👋 Se te quedó pendiente una cuenta de ${im}. Es que no puedo dejar cuentas abiertas, que si no me riñen 😅 Puedes pagarla desde el móvil en este enlace:\n\n${url}\n\n¡Muchas gracias!`}
+  return `Hola, te escribimos del kiosko Ohana Tres Piedras. Se quedó pendiente una cuenta de ${im}. Puedes pagarla desde el móvil en este enlace:\n\n${url}\n\n¡Gracias!`}
+async function cobraCuenta(c){const o=hoja(`<div class="row"><h3>Cobrar · ${esc(c.n)}</h3><button class="btn sm" data-x>Cerrar</button></div><section class="card"><p style="margin:0">Preparando el enlace de pago de <b>${eur(c.p)}</b>…</p></section>`);
+  let r;try{r=await api('POST','enlaceCuenta',{accId:c.id})}catch(e){o.firstChild.innerHTML=`<div class="row"><h3>No se pudo crear el enlace</h3><button class="btn sm" data-x>Cerrar</button></div><section class="card"><p style="margin:0">${esc(e.message)}</p><p class="muted" style="font-size:13px">Mira que haya internet. Si la tablet está apagada, sale lo último que mandó.</p></section>`;o.querySelector('[data-x]').onclick=()=>o.remove();return}
+  const txt0=textoCobro(r.amt,r.url);
+  o.firstChild.innerHTML=`<div class="row"><h3>Cobrar · ${esc(c.n)}</h3><button class="btn sm" data-x>Cerrar</button></div>
+   ${r.test?'<div class="note">Stripe está en <b>modo de prueba</b>: el enlace no cobra de verdad (tarjeta de prueba 4242 4242 4242 4242).</div>':''}
+   <section class="card" style="display:flex;flex-direction:column;gap:10px">
+    <div class="kpis"><div class="kpi"><div class="l">Pendiente</div><div class="v">${eur(r.amt)}</div></div><div class="kpi"><div class="l">Cuenta</div><div class="v" style="font-size:18px">${esc(c.n)}</div></div></div>
+    <label class="f">Móvil del cliente${c.cli?' ('+esc(c.cli)+')':''}<input class="inp" id="cbt" type="tel" inputmode="tel" value="${esc(c.tel||'')}" placeholder="Si lo dejas vacío, eliges el chat en WhatsApp"></label>
+    <label class="f">Mensaje<textarea class="inp" id="cbm" rows="7" style="font-size:15px;line-height:1.35;font-family:inherit">${esc(txt0)}</textarea></label>
+    <a class="btn big pri" id="cbw" target="_blank" rel="noopener" style="background:#25D366;border-color:#25D366;color:#fff;text-align:center;font-size:17px">Enviar por WhatsApp</a>
+    <div class="row" style="gap:8px">${navigator.share?'<button class="btn" id="cbs" style="flex:1">Compartir…</button>':''}<button class="btn" id="cbc" style="flex:1">Copiar mensaje</button></div>
+    <p class="muted" style="font-size:12.5px;margin:0">Cuando pague, la tablet lo apunta sola en Caja como pago online y la cuenta queda cobrada. Si la cuenta cambia, este enlace deja de valer.</p></section>`;
+  const q=x=>o.querySelector(x),pon=()=>{const t=telWa(q('#cbt').value);q('#cbw').href='https://wa.me/'+(t||'')+'?text='+encodeURIComponent(q('#cbm').value)};pon();
+  q('#cbt').oninput=pon;q('#cbm').oninput=pon;q('[data-x]').onclick=()=>o.remove();
+  q('#cbc').onclick=()=>{const t=q('#cbm').value,ok=()=>{q('#cbc').textContent='Copiado'};if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(t).then(ok,()=>copiaVieja(t)&&ok());else if(copiaVieja(t))ok()};
+  const sh=q('#cbs');if(sh)sh.onclick=()=>navigator.share({text:q('#cbm').value}).catch(()=>{})}
 function vYo(){const id=YO.id,F=fichajes(),hoy=ymd(Date.now()),hoyL=lunesDe(hoy),c=config();
   const H=(c.horario||[]).filter(h=>h.p===id).sort((a,b)=>(a.f+a.d)<(b.f+b.d)?-1:1);
   const prox=H.filter(h=>h.f>=hoy).slice(0,21),semH=H.filter(h=>h.f>=hoyL&&h.f<=masDias(hoyL,6));
@@ -260,7 +292,7 @@ function vYo(){const id=YO.id,F=fichajes(),hoy=ymd(Date.now()),hoyL=lunesDe(hoy)
   const rm=resumenMes(id,MESY,F),rE=REGS.filter(r=>r.tipo==='extra'&&r.f.slice(0,7)===MESY).sort((a,b)=>a.f<b.f?-1:1);
   const sumE=st=>rE.filter(r=>r.st===st).reduce((a,r)=>a+minHM(r.d,r.h),0);
   const regLi=r=>`<div class="it" style="cursor:default"><div class="sp"><div class="t">${regTxt(r)}</div>${r.nota||r.dir?`<div class="s">${r.dir?'Puesta por Dirección':''}${r.nota&&r.dir?' · ':''}${esc(r.nota||'')}</div>`:''}</div><span class="pill ${r.dir?'p-ok':ST_REG[r.st][0]}">${r.dir?'De Dirección':ST_REG[r.st][1]}</span>${r.st==='pend'?`<button class="btn sm" data-rb="${esc(r.id)}" aria-label="Quitar">Quitar</button>`:''}</div>`;
-  return `${vAvisos(AVISOS,false)}<section class="card"><h2>Horario previsto</h2>
+  return `${vCuentasCobrar(CTAS,CTAST)}${vAvisos(AVISOS,false)}<section class="card"><h2>Horario previsto</h2>
     <p class="muted" style="font-size:13px;margin:4px 0 6px">Lo que te ha puesto Dirección. Esta semana: <b>${hTxt(semH.reduce((a,h)=>a+minHM(h.d,h.h),0))}</b> previstas.</p>
     <div class="list">${prox.map(h=>`<div class="it" style="cursor:default"><div class="sp"><div class="t">${diaTxt(h.f)}</div>${h.nota?`<div class="s">${esc(h.nota)}</div>`:''}</div><div class="n"><b>${h.d}–${h.h}</b><div class="s" style="text-align:right">${hTxt(minHM(h.d,h.h))}</div></div></div>`).join('')||'<p class="muted" style="margin:0">Todavía no tienes turnos previstos.</p>'}</div></section>
   <section class="card"><h2>Horas trabajadas</h2><div class="nav" style="margin-top:6px"><button class="btn sm" id="ysp" aria-label="Semana anterior">‹</button><b>Semana ${semTxt(SEMY)}</b><button class="btn sm" id="ysn" aria-label="Semana siguiente" ${SEMY>=hoyL?'disabled':''}>›</button></div>
@@ -282,7 +314,7 @@ function vYo(){const id=YO.id,F=fichajes(),hoy=ymd(Date.now()),hoyL=lunesDe(hoy)
     <button class="btn pri" id="yok">Apuntar</button><div id="ym" role="status"></div>
     <p class="muted" style="font-size:12.5px;margin:0">Dirección lo revisa. Mientras no lo revise, lo puedes quitar.</p></section>`}
 let YTIPO='trabajo';
-function aYo(){activaAvisos();
+function aYo(){activaAvisos();activaCobrar(CTAS);
   $('#ysp').onclick=()=>{SEMY=masDias(SEMY,-7);pinta()};$('#ysn').onclick=()=>{SEMY=masDias(SEMY,7);pinta()};
   $('#ymp').onclick=()=>{MESY=mesMas(MESY,-1);pinta()};$('#ymn').onclick=()=>{MESY=mesMas(MESY,1);pinta()};
   $$('[data-yt]').forEach(b=>b.onclick=()=>{YTIPO=b.dataset.yt;pinta();$('#yap').scrollIntoView({block:'start'})});
@@ -752,7 +784,7 @@ function vDirecto(){
   const W={};C.forEach(c=>{const x=W[c.who||'—']||(W[c.who||'—']={v:0,n:0});x.v+=c.amt;x.n++});const WL=Object.entries(W).sort((a,b)=>b[1].v-a[1].v);
   if(WL.length)h+=`<section class="card"><h2>Cobrado por cada uno</h2>${barrasH(WL.map(([nm,x])=>[nm,x.n+' '+(x.n===1?'cobro':'cobros'),r2(x.v)]),WL[0][1].v,C_TJ)}</section>`;
   // Mesas abiertas
-  const M=v.cuentas||[];h+=`<section class="card"><h2>Mesas y cuentas abiertas (${M.length})</h2>${M.length?`<table><thead><tr><th>Cuenta</th><th class="r">Cosas</th><th class="r">Total</th><th class="r">Falta</th></tr></thead><tbody>${M.map(x=>`<tr><td>${esc(x.n)}</td><td class="r">${x.u}</td><td class="r">${eur(x.t)}</td><td class="r"><b>${eur(x.p)}</b></td></tr>`).join('')}</tbody></table>`:'<p class="muted" style="margin:0">No hay cuentas pendientes de cobrar.</p>'}</section>`;
+  const M=v.cuentas||[];h+=M.some(x=>x.id)?vCuentasCobrar(M,v.recibido||v.t,true):`<section class="card"><h2>Mesas y cuentas abiertas (${M.length})</h2>${M.length?`<table><thead><tr><th>Cuenta</th><th class="r">Cosas</th><th class="r">Total</th><th class="r">Falta</th></tr></thead><tbody>${M.map(x=>`<tr><td>${esc(x.n)}</td><td class="r">${x.u}</td><td class="r">${eur(x.t)}</td><td class="r"><b>${eur(x.p)}</b></td></tr>`).join('')}</tbody></table>`:'<p class="muted" style="margin:0">No hay cuentas pendientes de cobrar.</p>'}</section>`;
   // Últimos cobros
   const U=C.slice().reverse();h+=`<section class="card"><h2>Últimos cobros</h2><table><tbody>${U.slice(0,TODOS?600:12).map(c=>`<tr><td>${hhmm(c.t)}</td><td>${esc(c.acc&&c.acc!=='Venta rápida'?c.acc:'Barra')}<div class="muted" style="font-size:12.5px">${esc(c.who||'')} · ${esc(c.how||'')}</div></td><td class="r"><b>${eur(c.amt)}</b></td></tr>`).join('')||'<tr><td class="muted">Aún no hay cobros.</td></tr>'}</tbody></table>${U.length>12?`<button class="btn sm" id="todos" style="margin-top:8px">${TODOS?'Ver menos':'Ver los '+U.length}</button>`:''}</section>`;
   // Equipo y retiradas
@@ -764,7 +796,7 @@ let MASV=false,TODOS=false;
 function vCajaAntigua(){const k=EST.caja;return k&&k.abierta?`<section class="card"><h2>Caja abierta (datos de ${hace(EST.t)})</h2><div class="kpis"><div class="kpi big"><div class="l">Cobrado</div><div class="v">${eur(k.total)}</div></div><div class="kpi"><div class="l">Efectivo</div><div class="v">${eur(k.ef)}</div></div><div class="kpi"><div class="l">Tarjeta</div><div class="v">${eur(k.tj)}</div></div></div></section>`:''}
 function vPedResumen(){const P=(VIVO&&VIVO.pedidos)||{};const n=Object.values(P).reduce((a,l)=>a+l.length,0);if(!n)return '';
   return `<section class="card"><div class="row"><h2 style="margin:0">Hay ${n} ${n===1?'cosa':'cosas'} por pedir</h2><span class="sp"></span><button class="btn sm pri" data-tab="pedidos">Ver pedidos</button></div></section>`}
-function aDirecto(){activaGraf();const ic=$('[data-ircal]');if(ic)ic.onclick=()=>{TAB='balance';BSEC='cal';lsP('ohp-bsec','cal');pinta();scrollTo(0,0)};const m=$('#masv');if(m)m.onclick=()=>{MASV=!MASV;pinta()};const t=$('#todos');if(t)t.onclick=()=>{TODOS=!TODOS;pinta()}}
+function aDirecto(){activaGraf();activaCobrar((VIVO&&VIVO.cuentas)||[]);const ic=$('[data-ircal]');if(ic)ic.onclick=()=>{TAB='balance';BSEC='cal';lsP('ohp-bsec','cal');pinta();scrollTo(0,0)};const m=$('#masv');if(m)m.onclick=()=>{MASV=!MASV;pinta()};const t=$('#todos');if(t)t.onclick=()=>{TODOS=!TODOS;pinta()}}
 
 /* ---------- Pedidos (dueño, 23 nov 2026: «una pestaña para la falta, todo lo que hay que pedir; enlazar el móvil de cada proveedor y
    mandarlo desde aquí con un clic»). La lista la manda la tablet; los teléfonos puestos aquí se guardan en config.provTel y la tablet

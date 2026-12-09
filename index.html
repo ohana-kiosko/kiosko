@@ -1838,9 +1838,12 @@ function enlacesRevisaSaldos(){let cambia=false;ACCS.forEach(n=>{const a=ACC[n];
     panelApi('POST','enlaceAnula',{id}).then(()=>{ENL_ANULAR=ENL_ANULAR.filter(x=>x!==id);try{localStorage.setItem('ohk-enl-anular',JSON.stringify(ENL_ANULAR))}catch(e){}}).catch(()=>{}).finally(()=>{enlacesRevisaSaldos.va=0;if(ENL_ANULAR.length)setTimeout(enlacesRevisaSaldos,3000)})}}
 /* Pagos online confirmados por Stripe: se apuntan una sola vez (ohk-enl-hechos guarda los ids ya apuntados). */
 let ENL_HECHOS=(()=>{try{return JSON.parse(localStorage.getItem('ohk-enl-hechos')||'[]')}catch(e){return []}})();
-async function enlacesVigila(){if(!PANEL||!online||enlacesVigila.va)return;if(!ACCS.some(n=>ACC[n]&&ACC[n].enlace)&&!enlacesVigila.pend&&Date.now()-(enlacesVigila.ult||0)<10*60e3)return;
+async function enlacesVigila(){if(!PANEL||!online||enlacesVigila.va)return;const hayPend=ACCS.some(n=>n!==QUICK&&ACC[n]&&!ACC[n].hidden&&['due','part'].includes(accState(n)));
+  if(!ACCS.some(n=>ACC[n]&&ACC[n].enlace)&&!enlacesVigila.pend&&Date.now()-(enlacesVigila.ult||0)<(hayPend?2*60e3:10*60e3))return;
   enlacesVigila.va=1;enlacesVigila.ult=Date.now();
   try{const r=await panelApi('POST','enlaces',{});const L=r.lista||[];enlacesVigila.pend=L.some(e=>e.st==='activo');
+    /* Enlaces creados desde un móvil (Dirección o camarero, 9 dic 2026): la tablet los adopta para anularlos si cambia el saldo. */
+    let adopta=false;L.filter(e=>e.st==='activo').forEach(e=>{const n=ACCS.find(x=>ACC[x]&&ACC[x].id===e.accId);const a=n&&ACC[n];if(a&&(!a.enlace||a.enlace.id!==e.id)){a.enlace={id:e.id,url:e.url,amt:e.amt,t:Date.now()};adopta=true}});if(adopta){guardar();enlacesRevisaSaldos()}
     for(const e of L){if(e.st!=='pagado')continue;if(ENL_HECHOS.includes(e.id)){panelApi('POST','enlaceAplicado',{id:e.id}).catch(()=>{});continue}
       if(!$('#modal').hidden)break;/* no se interrumpe a quien está cobrando: se apunta en la siguiente vuelta */
       apuntaPagoOnline(e);ENL_HECHOS.push(e.id);ENL_HECHOS=ENL_HECHOS.slice(-500);try{localStorage.setItem('ohk-enl-hechos',JSON.stringify(ENL_HECHOS))}catch(x){}
@@ -2007,7 +2010,7 @@ function margenDe(sales){const P={};let c=0,iv=0;(sales||[]).forEach(x=>{const m
 function datosVivo(){
   const pv={};SALES.forEach(x=>{const m=prod(x[1]),n=m?m.nm:String(x[1]);const y=pv[n]||(pv[n]={u:0,i:0});y.u+=+x[2]||0;y.i+=+x[3]||0});
   const top=Object.entries(pv).map(([n,y])=>[n,y.u,r2(y.i)]).sort((a,b)=>b[2]-a[2]).slice(0,25);
-  let cuentas=[];try{cuentas=ACCS.filter(n=>n!==QUICK&&ACC[n]&&!ACC[n].hidden&&['due','part'].includes(accState(n))).map(n=>{const t=accTotal(n);return {n:String(n),t,p:r2(t-ACC[n].paid),u:Object.values(ACC[n].items||{}).reduce((a,b)=>a+(+b||0),0)}})}catch(e){}
+  let cuentas=[];try{cuentas=ACCS.filter(n=>n!==QUICK&&ACC[n]&&!ACC[n].hidden&&['due','part'].includes(accState(n))).map(n=>{const t=accTotal(n);const A=ACC[n];return {n:String(n),id:A.id||'',t,p:r2(t-A.paid),u:Object.values(A.items||{}).reduce((a,b)=>a+(+b||0),0),o:A.opened||null,d:A.donde||'',cli:A.cli&&A.cli.nm||'',tel:A.cli&&A.cli.tel?telWa(A.cli.tel):'',enl:A.enlace?{amt:A.enlace.amt,url:A.enlace.url}:null}})}catch(e){}
   const dentro=FICHAJES.filter(f=>f&&f.in&&!f.out&&!esAdmId(f.p)&&Date.now()-f.in<16*3600e3).map(f=>({nm:(STAFF.find(x=>x.id===f.p)||{}).nm||f.p,in:hEf(f,'in')}));
   const ped={};try{const L=pedidoLines();Object.keys(L).forEach(k=>ped[k]=L[k].map(r=>({k:r.k||null,nm:r.nm,q:r.q,hay:r.hay,who:r.by?r.by.who:null,t:r.by?r.by.t:null})))}catch(e){}
   return {t:Date.now(),caja:datosPanel().caja,cobros:COBROS.slice(-600).map(c=>({t:c.t,amt:r2(+c.amt||0),how:c.how,who:c.who,acc:c.acc==null?'':String(c.acc)})),top,cuentas,dentro,

@@ -18,6 +18,7 @@
 //   POST {a:'config', config}          (dueño)                        -> guarda config.json (sin tocar pedAjuste ni provProd)
 //   POST {a:'pedido', aj, pp}          (dueño o tablet)               -> cambia los ajustes del pedido
 //   POST {a:'enlace', acc, accId, amt} (tablet)                       -> enlace de pago de Stripe por el saldo de una cuenta
+//   POST {a:'enlaceCuenta', accId}     (dueño o camarero)            -> enlace de pago de una cuenta pendiente; el importe sale de vivo.cuentas
 //   POST {a:'enlaces'} / {a:'enlaceAnula', accId|id} / {a:'enlaceAplicado', id}  (tablet) -> estado, anular, ya apuntado en caja
 //   GET  ?a=salud                      (sin clave)                    -> comprueba que el almacén lee y escribe
 //   POST {a:'diag', datos}             (tablet)                       -> diagnóstico de impresora y cajón (kiosko/diag.json)
@@ -84,6 +85,24 @@ async function revisaEnlaces(E) {
   }
 }
 
+// Crea un enlace de pago de Stripe para una cuenta (anula antes los que hubiera de esa cuenta). No guarda: lo hace quien llama.
+async function creaEnlace(E, acc, accId, amt, por) {
+  for (const e of E.lista) if (e.accId === accId) await anulaEnlace(e);
+  const id = 'e' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
+  const nom = 'Cuenta ' + (acc || '') + ' · Kiosko Ohana Tres Piedras';
+  const pr = await stripeApi('POST', 'prices', { currency: 'eur', unit_amount: String(amt), 'product_data[name]': nom.slice(0, 120) });
+  const pl = await stripeApi('POST', 'payment_links', {
+    'line_items[0][price]': pr.id, 'line_items[0][quantity]': '1',
+    'restrictions[completed_sessions][limit]': '1',
+    'metadata[eid]': id, 'metadata[acc]': acc, 'metadata[accId]': accId,
+    'payment_intent_data[description]': nom.slice(0, 200), 'payment_intent_data[metadata][eid]': id,
+    'after_completion[type]': 'hosted_confirmation',
+    'after_completion[hosted_confirmation][custom_message]': '¡Gracias! Pago recibido en el kiosko Ohana Tres Piedras.',
+  });
+  E.lista.push({ id, acc, accId, amt: amt / 100, plink: pl.id, price: pr.id, url: pl.url, st: 'activo', t: Date.now(), test: !pl.livemode, por: String(por || '').slice(0, 60) });
+  E.lista = E.lista.filter(e => e.st === 'activo' || !e.aplicado || Date.now() - (e.pagado || e.anulado || e.t) < 60 * 864e5).slice(-500);
+  return { id, url: pl.url, amt: amt / 100, test: !pl.livemode };
+}
 async function leer(ruta) {
   const t = tokBlob();
   const r = await fetch('https://' + tienda(t) + '.private.blob.vercel-storage.com/' + ruta + '?cache=0', { headers: { authorization: 'Bearer ' + t } });
@@ -223,7 +242,8 @@ module.exports = async (req, res) => {
         const [estado, config, regs, tab] = await Promise.all([leer('kiosko/estado.json'), leer('kiosko/config.json'), leeRegistros(), leeTablon().catch(() => ({ lista: [] }))]);
         const cam = ((config && config.camareros) || []).find(x => x && x.id === id);
         if (!cam || cam.activo === false || !cam.cm) return res.status(401).json({ error: 'Hay que volver a entrar.' });
-        return res.status(200).json(datosDe(id, estado, config, regs, tab));
+        const vivo = await leeVivo().catch(() => null);
+        return res.status(200).json(Object.assign(datosDe(id, estado, config, regs, tab), { cuentas: ((vivo && vivo.cuentas) || []).filter(x => x && x.id), vivoT: (vivo && (vivo.recibido || vivo.t)) || null }));
       }
       if (a === 'config') return res.status(200).json({ config: (await leer('kiosko/config.json')) || {} });
       if (a === 'todo' && q === 'dueno') {
@@ -288,6 +308,30 @@ module.exports = async (req, res) => {
       r.st = b.st === 'no' ? 'no' : b.st === 'pend' ? 'pend' : 'ok'; r.rev = Date.now();
       await escribir('kiosko/registros.json', regs);
       return res.status(200).json({ ok: true, registro: r });
+    }
+    // Cuentas por cobrar desde el móvil (dueño, 9 dic 2026: «tanto yo como cualquier camarero pueda mandarle rápidamente un mensaje
+    // con un enlace de pago para pagar la cuenta que hay pendiente… también desde casa»). El importe NO lo manda el móvil: sale de lo
+    // último que subió la tablet (vivo.cuentas, por el id de la cuenta). Si ya hay un enlace activo por ese mismo importe, se reutiliza.
+    if (b.a === 'enlaceCuenta' && (q === 'dueno' || q.startsWith('cam:'))) {
+      let por = 'Dirección';
+      if (q.startsWith('cam:')) {
+        const config = (await leer('kiosko/config.json')) || {};
+        const cam = (config.camareros || []).find(x => x && x.id === q.slice(4));
+        if (!cam || cam.activo === false || !cam.cm) return res.status(401).json({ error: 'Hay que volver a entrar.' });
+        por = cam.nm || 'Camarero';
+      }
+      const accId = String(b.accId || '').slice(0, 80), vivo = await leeVivo().catch(() => null);
+      const c = ((vivo && vivo.cuentas) || []).find(x => x && x.id && x.id === accId);
+      if (!c) return res.status(404).json({ error: 'Esa cuenta ya no está pendiente en la tablet.' });
+      const amt = Math.round(+c.p * 100);
+      if (!(amt >= 50)) return res.status(400).json({ error: 'Stripe no deja cobrar menos de 0,50 €.' });
+      const E = await leeEnlaces();
+      await revisaEnlaces(E);
+      if (E.lista.some(e => e.accId === accId && e.st === 'pagado' && !e.aplicado)) { await escribir('kiosko/enlaces.json', E); return res.status(409).json({ error: 'Esa cuenta ya se ha pagado con el enlace; la tablet la apunta en un momento.' }); }
+      const ya = E.lista.find(e => e.accId === accId && e.st === 'activo' && Math.round(e.amt * 100) === amt);
+      const r = ya ? { id: ya.id, url: ya.url, amt: ya.amt, test: !!ya.test } : await creaEnlace(E, String(c.n || '').slice(0, 60), accId, amt, por);
+      await escribir('kiosko/enlaces.json', E);
+      return res.status(200).json(Object.assign(r, { acc: c.n, vivoT: vivo && (vivo.recibido || vivo.t) }));
     }
     if (q.startsWith('cam:')) return res.status(403).json({ error: 'No permitido' });
     // Registro diario (8 dic 2026): lo que apunta el dueño de cada día («Cómo fue el día», evento, festivo…). Una entrada por fecha,
@@ -372,22 +416,9 @@ module.exports = async (req, res) => {
       const amt = Math.round(+b.amt * 100), accId = String(b.accId || '').slice(0, 80), acc = String(b.acc || '').slice(0, 60);
       if (!(amt >= 50) || !accId) return res.status(400).json({ error: 'Importe o cuenta no válidos (mínimo 0,50 €)' });
       const E = await leeEnlaces();
-      for (const e of E.lista) if (e.accId === accId) await anulaEnlace(e);
-      const id = 'e' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
-      const nom = 'Cuenta ' + (acc || '') + ' · Kiosko Ohana Tres Piedras';
-      const pr = await stripeApi('POST', 'prices', { currency: 'eur', unit_amount: String(amt), 'product_data[name]': nom.slice(0, 120) });
-      const pl = await stripeApi('POST', 'payment_links', {
-        'line_items[0][price]': pr.id, 'line_items[0][quantity]': '1',
-        'restrictions[completed_sessions][limit]': '1',
-        'metadata[eid]': id, 'metadata[acc]': acc, 'metadata[accId]': accId,
-        'payment_intent_data[description]': nom.slice(0, 200), 'payment_intent_data[metadata][eid]': id,
-        'after_completion[type]': 'hosted_confirmation',
-        'after_completion[hosted_confirmation][custom_message]': '¡Gracias! Pago recibido en el kiosko Ohana Tres Piedras.',
-      });
-      E.lista.push({ id, acc, accId, amt: amt / 100, plink: pl.id, price: pr.id, url: pl.url, st: 'activo', t: Date.now(), test: !pl.livemode });
-      E.lista = E.lista.filter(e => e.st === 'activo' || !e.aplicado || Date.now() - (e.pagado || e.anulado || e.t) < 60 * 864e5).slice(-500);
+      const r = await creaEnlace(E, acc, accId, amt, 'Tablet');
       await escribir('kiosko/enlaces.json', E);
-      return res.status(200).json({ id, url: pl.url, amt: amt / 100, test: !pl.livemode });
+      return res.status(200).json(r);
     }
     // Anula el enlace de una cuenta (el saldo cambió o se cobró de otra forma).
     if (b.a === 'enlaceAnula' && q === 'tpv') {

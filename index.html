@@ -1417,18 +1417,25 @@ function pedidoLines(){
    La cantidad solo cambia este pedido (el mensaje y lo que se suma al almacén al llegar); el proveedor se queda guardado. */
 const nmK=nm=>'nm:'+String(nm||'').trim().toLowerCase();
 function cfgPed(){try{return {A:(CFG&&CFG.pedAjuste)||{},PP:(CFG&&CFG.provProd)||{}}}catch(e){return {A:{},PP:{}}}}
-function pedidoVista(){const L=pedidoLines(),{A}=cfgPed(),G={};
+/* Ya pedido / ha llegado, compartido con el móvil (dueño, 10 dic 2026). CFG.pedPedido[clave] = cuándo se pidió; CFG.pedLlego = «Ha
+   llegado» dados en el móvil, que esta tablet recoge (procesaLlegos). */
+const pedMarcas=()=>(CFG&&CFG.pedPedido)||{};
+const llegoPend=nk=>((CFG&&CFG.pedLlego)||[]).some(e=>!e.hecho&&(e.nks||[]).includes(nk)&&!llegosHechos().includes(e.id));
+const hechoPv=l=>{const v=l.filter(r=>!r.fuera);return v.length>0&&v.every(r=>r.pedido)};
+function llegosHechos(){return lsJ('ohk-llego-hechos',[])||[]}
+function pedidoVista(){const L=pedidoLines(),{A}=cfgPed(),PM=pedMarcas(),G={};
   Object.entries(L).forEach(([pv0,l])=>l.forEach(r=>{const nk=nmK(r.nm),a=A[nk]||A[pv0+'|'+String(r.nm||'').trim().toLowerCase()]||null;const pv=(!r.k&&a&&a.pv)||pv0;
     const g=(G[pv]=G[pv]||new Map()),x=g.get(nk);
     if(x){if(r.by&&!x.bys.includes(r.by))x.bys.push(r.by);if(!x.k&&r.k)x.k=r.k;return}
     const y=Object.assign({},r,{nk,pv0,pv,q0:r.q,bys:r.by?[r.by]:[],movido:pv!==pv0});
-    if(a&&'q' in a){y.aj=true;y.fuera=a.q===null;if(a.q!==null)y.q=a.q}g.set(nk,y)}));
-  return Object.fromEntries(Object.entries(G).map(([pv,m])=>[pv,[...m.values()]]))}
+    if(a&&'q' in a){y.aj=true;y.fuera=a.q===null;if(a.q!==null)y.q=a.q}y.pedido=PM[nk]||0;if(llegoPend(nk))return;g.set(nk,y)}));
+  return Object.fromEntries(Object.entries(G).map(([pv,m])=>[pv,[...m.values()]]).filter(([pv,l])=>l.length))}
 const pedCount=()=>Object.values(pedidoVista()).reduce((a,l)=>a+l.filter(r=>!r.fuera).length,0);
-const textoPed=(pv,l,compra)=>(compra?`Lista de la compra para Makro:\n`:`Hola, pedido del Kiosko Ohana Tres Piedras:\n`)+l.filter(r=>!r.fuera).map(r=>`- ${r.q} de ${r.nm}`).join('\n')+(compra?'':`\nGracias.`);
+const textoPed=(pv,l,compra)=>{const L=l.filter(r=>!r.fuera),N=L.filter(r=>!r.pedido),ya=!compra&&N.length&&N.length<L.length;
+  return (compra?`Lista de la compra para Makro:\n`:ya?`Hola, somos del Kiosko Ohana Tres Piedras. Añade por favor al pedido:\n`:`Hola, pedido del Kiosko Ohana Tres Piedras:\n`)+(ya?N:L).map(r=>`- ${r.q} de ${r.nm}`).join('\n')+(compra?'':`\nGracias.`)};
 async function pedidoGuarda(P,msg,quieto){
   if(!PANEL){if(!quieto){pedMsg='Para cambiar el pedido, la tablet tiene que estar conectada al panel del móvil (Ajustes › Panel).';render()}return false}
-  try{const r=await panelApi('POST','pedido',{aj:P.aj||{},pp:P.pp||{}});CFG=CFG||{};CFG.pedAjuste=r.pedAjuste||{};CFG.provProd=r.provProd||{};lsS(CFGK,CFG);aplicaProvs();
+  try{const r=await panelApi('POST','pedido',Object.assign({aj:P.aj||{},pp:P.pp||{}},P.pm?{pm:P.pm}:{},P.llegoHecho?{llegoHecho:P.llegoHecho}:{}));CFG=CFG||{};CFG.pedAjuste=r.pedAjuste||{};CFG.provProd=r.provProd||{};if(r.pedPedido)CFG.pedPedido=r.pedPedido;if(r.pedLlego)CFG.pedLlego=r.pedLlego;lsS(CFGK,CFG);aplicaProvs();
     if(!quieto)pedMsg=msg||'Guardado. En el móvil se ve igual.';if($('#modal').hidden)render();return true}
   catch(e){if(!quieto){pedMsg='No se ha podido guardar el cambio: '+esc(e.message)+' Mira que haya internet y vuelve a probar.';render()}return false}}
 function pedProvs(){return [...new Set([...provs().map(p=>p.nm),...Object.keys(pedidoVista())])].filter(Boolean).sort((a,b)=>a.localeCompare(b,'es'))}
@@ -1488,8 +1495,8 @@ V.pedidos=()=>{
   ${pedMsg?`<div class="status" role="status">${pedMsg}</div>`:''}
   <div class="note">Dos formas de que algo entre en el pedido: el programa lo detecta solo cuando baja del mínimo, o un camarero toca «Apuntar falta» (también está en Vender). Cada producto se pide en la cantidad de «Se pide» (abajo, en Almacén).${adm?' Para cambiar la cantidad o el proveedor solo para este pedido, toca la cantidad (✎). Lo que cambies aquí o en el móvil se ve igual en los dos.':''}</div>
   <section class="card"><h2>Pedidos de la semana, por proveedor</h2><div class="bd" style="display:flex;flex-direction:column;gap:16px">
-  ${Object.entries(byPv).map(([pv,l])=>`<div style="border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:16px">${esc(pv)}</b><span class="pill p-mute">${l.filter(r=>!r.fuera).length} ${l.filter(r=>!r.fuera).length===1?'cosa':'cosas'}</span>${envMovil(pv)}<span class="grow"></span>${adm?`<button class="btn sm" data-mt="${esc(pv)}">Pasar todo a…</button>`:''}<button class="btn sm" data-wa="${esc(pv)}">${telWa(provDe(pv)?.tel)?'Enviar por WhatsApp':pv==='Makro'?'Lista de la compra':'Ver el pedido'}</button><button class="btn sm pri" data-rec="${esc(pv)}">${pv==='Makro'?'Comprado':'Ha llegado'}</button></div>
-   <div class="tw"><table><thead><tr><th>Producto</th><th>Por qué</th><th class="r">Hay</th><th class="r">Pedir</th><th></th></tr></thead><tbody>${l.map(r=>`<tr${r.fuera?' style="opacity:.55"':''}><td><b${r.fuera?' style="text-decoration:line-through"':''}>${esc(r.nm)}</b>${r.movido?`<div class="muted" style="font-size:12px">antes en ${esc(r.pv0)}</div>`:''}</td><td>${r.bys.length?r.bys.map(b=>`<span class="pill p-acc">Apuntó ${esc(b.who)} · ${hhmm(b.t)}</span>`).join(' '):'<span class="pill p-mute">Queda poco</span>'}</td><td class="r">${r.hay}</td><td class="r" style="white-space:nowrap">${adm?`<button class="btn sm" data-aj="${esc(r.nk)}" data-pv="${esc(pv)}" style="min-width:96px;justify-content:flex-end;font-weight:700;${r.aj?'border-color:var(--accent);':''}" aria-label="Cambiar la cantidad o el proveedor de ${esc(r.nm)}">${r.fuera?'No se pide':esc(r.q)} ✎</button>`:`<b>${r.fuera?'No se pide':esc(r.q)}</b>`}${r.aj?`<br><span class="muted" style="font-size:12px">normal: ${esc(r.q0)}</span>`:''}</td><td>${r.bys.length?`<button class="btn sm" data-unf="${r.bys.map(b=>FALTAS.indexOf(b)).join(',')}" aria-label="Quitar">Quitar</button>`:''}</td></tr>`).join('')}</tbody></table></div><div class="wa" id="wa-${esc(pv).replace(/\W/g,'')}"></div></div>`).join('')||'<div class="muted">No falta nada.</div>'}
+  ${Object.entries(byPv).map(([pv,l])=>`<div style="border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:16px">${hechoPv(l)?'<span style="color:#2F7D3A">✓</span> ':''}${esc(pv)}</b><span class="pill p-mute">${l.filter(r=>!r.fuera).length} ${l.filter(r=>!r.fuera).length===1?'cosa':'cosas'}</span>${hechoPv(l)?'<span class="pill p-ok">✓ Pedido hecho</span>':l.some(r=>r.pedido&&!r.fuera)?`<span class="pill p-warn">${l.filter(r=>!r.fuera&&!r.pedido).length} sin pedir</span>`:''}${envMovil(pv)}<span class="grow"></span>${adm?`<button class="btn sm" data-mt="${esc(pv)}">Pasar todo a…</button>`:''}${hechoPv(l)?'':`<button class="btn sm" data-pmt="${esc(pv)}">✓ Marcar todo como pedido</button>`}<button class="btn sm" data-wa="${esc(pv)}">${telWa(provDe(pv)?.tel)?(hechoPv(l)?'Volver a enviar':l.some(r=>r.pedido&&!r.fuera)?'Enviar lo nuevo':'Enviar por WhatsApp'):pv==='Makro'?'Lista de la compra':'Ver el pedido'}</button><button class="btn sm pri" data-rec="${esc(pv)}">${pv==='Makro'?'Comprado':'Ha llegado'}</button></div>
+   <div class="tw"><table><thead><tr><th style="width:52px"></th><th>Producto</th><th>Por qué</th><th class="r">Hay</th><th class="r">Pedir</th><th></th></tr></thead><tbody>${l.map(r=>`<tr${r.fuera?' style="opacity:.55"':r.pedido?' style="background:#E4F4E2"':''}><td>${r.fuera?'':`<button class="btn sm" data-pm="${esc(r.nk)}" aria-pressed="${r.pedido?'true':'false'}" aria-label="${r.pedido?'Ya pedido: quitar la marca':'Marcar como pedido'} ${esc(r.nm)}" style="width:44px;height:44px;padding:0;font-size:20px;font-weight:800;${r.pedido?'background:#3E8E4A;border-color:#3E8E4A;color:#fff':'color:#bbb'}">✓</button>`}</td><td><b${r.fuera?' style="text-decoration:line-through"':''}>${esc(r.nm)}</b>${r.pedido?`<div style="font-size:12px;color:#2F7D3A;font-weight:600">Pedido ${esc(cuandoTxt(r.pedido))}</div>`:''}${r.movido?`<div class="muted" style="font-size:12px">antes en ${esc(r.pv0)}</div>`:''}</td><td>${r.bys.length?r.bys.map(b=>`<span class="pill p-acc">Apuntó ${esc(b.who)} · ${hhmm(b.t)}</span>`).join(' '):'<span class="pill p-mute">Queda poco</span>'}</td><td class="r">${r.hay}</td><td class="r" style="white-space:nowrap">${adm?`<button class="btn sm" data-aj="${esc(r.nk)}" data-pv="${esc(pv)}" style="min-width:96px;justify-content:flex-end;font-weight:700;${r.aj?'border-color:var(--accent);':''}" aria-label="Cambiar la cantidad o el proveedor de ${esc(r.nm)}">${r.fuera?'No se pide':esc(r.q)} ✎</button>`:`<b>${r.fuera?'No se pide':esc(r.q)}</b>`}${r.aj?`<br><span class="muted" style="font-size:12px">normal: ${esc(r.q0)}</span>`:''}</td><td>${r.bys.length?`<button class="btn sm" data-unf="${r.bys.map(b=>FALTAS.indexOf(b)).join(',')}" aria-label="Quitar">Quitar</button>`:''}</td></tr>`).join('')}</tbody></table></div><div class="wa" id="wa-${esc(pv).replace(/\W/g,'')}"></div></div>`).join('')||'<div class="muted">No falta nada.</div>'}
   </div></section>
   <section class="card"><h2>Proveedores <span class="grow"></span>${esAdmin()?'<button class="btn sm pri" id="pvnew">Añadir proveedor</button>':''}</h2><div class="tw"><table><thead><tr><th>Proveedor</th><th>WhatsApp</th><th class="r">Productos</th><th></th></tr></thead><tbody>
   ${provs().map(p=>`<tr><td><b>${esc(p.nm)}</b></td><td>${p.tel?esc(p.tel):'<span class="pill p-warn">Sin teléfono</span>'}</td><td class="r">${Object.values(STOCK).filter(s=>s.pv===p.nm).length}</td><td>${esAdmin()?`<button class="btn sm" data-pved="${esc(p.nm)}">Cambiar</button>`:''}</td></tr>`).join('')}
@@ -1499,6 +1506,20 @@ V.pedidos=()=>{
   ${Object.entries(STOCK).filter(([k,s])=>!stQ||norm(s.nm+' '+s.pv).includes(norm(stQ))).sort((x,y)=>x[1].pv.localeCompare(y[1].pv)||x[1].nm.localeCompare(y[1].nm)).map(([k,s])=>`<tr><td>${esc(s.nm)}</td><td>${esc(s.pv)}</td><td class="r">${fmtQ(Math.round(s.a*10)/10)} ${s.u}</td><td class="r">${s.mn>0?fmtQ(s.mn):'<span class="muted">Solo con «Falta»</span>'}</td><td class="r"><b>${pedTxt(s,1)}</b>${s.ped&&!(s.ped.cada>0)&&!/^(kg|litro)$/.test(s.ped.ud)?'<br><span class="pill p-warn">¿Cuántas trae?</span>':''}</td><td>${s.a<s.mn||FALTAS.some(f=>f.k===k)?'<span class="pill p-bad">Falta</span>':s.a<s.mn*1.3?'<span class="pill p-warn">Justo</span>':'<span class="pill p-ok">Bien</span>'}</td><td>${esAdmin()?`<button class="btn sm" data-sted="${k}">Cambiar</button>`:''}</td></tr>`).join('')}
   </tbody></table></div></section>`;
 };
+/* «Ha llegado»: suma al almacén y quita las faltas de lo recibido. soloNk = solo esas líneas (lo marcado como pedido); null = todo. */
+function recibePedido(pv,soloNk,desdeMovil,extra){const L=(pedidoVista()[pv]||[]),sin=[],quita=new Set(),P=Object.assign({aj:{},pm:{}},extra||{});let n=0;
+  const todasL=(pedidoVistaSin()[pv]||[]);(soloNk?todasL:L).forEach(r=>{if(soloNk&&!soloNk.has(r.nk))return;if(r.aj)P.aj[r.nk]=null;P.pm[r.nk]=null;if(r.fuera)return;n++;r.bys.forEach(f=>quita.add(f));const s=r.k&&STOCK[r.k];if(!s)return;const q=cantAjustada(r);if(q>0)s.pedHoy=q;if(!llegaPedido(s))sin.push(s.nm)});
+  FALTAS=FALTAS.filter(f=>!quita.has(f));try{guardar()}catch(e){}recibePedido.ult=pedidoGuarda(P,null,true);
+  const quedan=L.filter(r=>!r.fuera&&!(soloNk?soloNk.has(r.nk):true)).length;
+  return `Pedido de ${pv} recibido${desdeMovil?' (dado desde el móvil)':''}. Ya está sumado al almacén.`+(quedan?` ${quedan===1?"Queda 1":"Quedan "+quedan} sin pedir todavía.`:'')+(sin.length?` De ${sin.join(', ')} no se sabe cuántas trae: pon lo que hay con «Cambiar».`:'')}
+/* La vista del pedido sin esconder lo que el móvil ya dio por llegado (para poder recibirlo aquí). */
+function pedidoVistaSin(){const g=CFG&&CFG.pedLlego;if(!g)return pedidoVista();const b=CFG.pedLlego;CFG.pedLlego=[];try{return pedidoVista()}finally{CFG.pedLlego=b}}
+function marcaPedidoT(pv,quieto){const N=(pedidoVista()[pv]||[]).filter(r=>!r.fuera&&!r.pedido);if(!N.length)return;const pm={};N.forEach(r=>pm[r.nk]=1);
+  pedidoGuarda({pm},quieto?null:`${pv}: todo marcado como pedido. En el móvil se ve igual.`,quieto)}
+/* «Ha llegado» dado en el móvil: esta tablet lo recibe una sola vez y lo marca como hecho en el servidor. */
+function procesaLlegos(){if(!PANEL||!CFG)return;const H=llegosHechos(),P=(CFG.pedLlego||[]).filter(e=>!e.hecho&&!H.includes(e.id));if(!P.length)return;
+  const e=P[0];H.push(e.id);lsS('ohk-llego-hechos',H.slice(-100));pedMsg=recibePedido(e.pv,new Set(e.nks||[]),true,{llegoHecho:e.id});
+  if($('#modal').hidden)render();if(P.length>1)Promise.resolve(recibePedido.ult).finally(()=>procesaLlegos())}
 A.pedidos=()=>{
   $('#pfalta').onclick=openFalta;
   $$('[data-unf]').forEach(b=>b.onclick=()=>{const ix=new Set(b.dataset.unf.split(',').map(Number));FALTAS=FALTAS.filter((f,i)=>!ix.has(i));render()});
@@ -1512,13 +1533,13 @@ A.pedidos=()=>{
   if($('#stq'))$('#stq').oninput=e=>{stQ=e.target.value;const pos=e.target.selectionStart;render();const i=$('#stq');if(i){i.focus();try{i.setSelectionRange(pos,pos)}catch(x){}}};
   $$('[data-wa]').forEach(b=>b.onclick=()=>{const pv=b.dataset.wa;const l=pedidoVista()[pv]||[];const tel=telWa(provDe(pv)?.tel);const compra=pv==='Makro'&&!tel;
     const txt=textoPed(pv,l,compra);
-    if(tel){location.href='https://wa.me/'+tel+'?text='+encodeURIComponent(txt);return}
+    if(tel){marcaPedidoT(pv,true);location.href='https://wa.me/'+tel+'?text='+encodeURIComponent(txt);return}
     const box=$('#wa-'+pv.replace(/\W/g,''));box.innerHTML=`<div style="display:flex;flex-direction:column;gap:8px"><pre style="margin:0;white-space:pre-wrap;background:var(--soft);border-radius:10px;padding:12px;font:14px var(--body)">${esc(txt)}</pre><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" data-copy>Copiar el texto</button>${compra?'':`<span class="muted" style="font-size:13px;align-self:center">${esAdmin()?'Pon el teléfono de '+esc(pv)+' en «Proveedores» para mandarlo directo por WhatsApp.':'Falta el teléfono de '+esc(pv)+': avisa a Isidro.'}</span>`}</div></div>`;
-    box.querySelector('[data-copy]').onclick=e=>{navigator.clipboard?.writeText(txt).then(()=>e.target.textContent='Copiado',()=>e.target.textContent='Selecciona el texto y cópialo')}});
-  $$('[data-rec]').forEach(b=>b.onclick=()=>{const pv=b.dataset.rec;const L=(pedidoVista()[pv]||[]),sin=[],quita=new Set(),P={aj:{}};
-    L.forEach(r=>{if(r.aj)P.aj[r.nk]=null;if(r.fuera)return;r.bys.forEach(f=>quita.add(f));const s=r.k&&STOCK[r.k];if(!s)return;const n=cantAjustada(r);if(n>0)s.pedHoy=n;if(!llegaPedido(s))sin.push(s.nm)});
-    FALTAS=FALTAS.filter(f=>!quita.has(f));if(Object.keys(P.aj).length)pedidoGuarda(P,null,true);
-    pedMsg=`Pedido de ${pv} recibido. Ya está sumado al almacén.`+(sin.length?` De ${sin.join(', ')} no se sabe cuántas trae: pon lo que hay con «Cambiar».`:'');render()});
+    box.querySelector('[data-copy]').onclick=e=>{navigator.clipboard?.writeText(txt).then(()=>{e.target.textContent='Copiado';if(!compra)marcaPedidoT(pv,true)},()=>e.target.textContent='Selecciona el texto y cópialo')}});
+  $$('[data-pm]').forEach(b=>b.onclick=()=>{const k=b.dataset.pm,ya=b.getAttribute('aria-pressed')==='true';pedidoGuarda({pm:{[k]:ya?null:1}},ya?'Quitada la marca de pedido.':'Marcado como pedido. En el móvil se ve igual.')});
+  $$('[data-pmt]').forEach(b=>b.onclick=()=>marcaPedidoT(b.dataset.pmt));
+  $$('[data-rec]').forEach(b=>b.onclick=()=>{const pv=b.dataset.rec;const L=(pedidoVista()[pv]||[]).filter(r=>!r.fuera),M=L.filter(r=>r.pedido);
+    pedMsg=recibePedido(pv,M.length?new Set(M.map(r=>r.nk)):null);render()});
 };
 
 /* ---------- 5. Facturas ---------- */
@@ -2040,7 +2061,7 @@ function aplicaConfig(){if(!CFG||!Array.isArray(CFG.camareros)||!CFG.camareros.l
 function aplicaEquipo(lst){if(!Array.isArray(lst)||!lst.length)return;const adm=STAFF.filter(x=>x.rol==='admin');
   STAFF.splice(0,STAFF.length,...adm,...lst.map(x=>({id:x.id,nm:x.n,rol:'trabajador',puesto:'Camarero',eh:0,ord:x.ord||0,acc:accDe({nm:x.n,acc:x.acc})})))}
 async function leeConfig(){if(!PANEL||navigator.onLine===false)return;
-  try{const r=await panelApi('GET','config');const nueva=JSON.stringify(r.config||{});if(nueva===JSON.stringify(CFG||{}))return;CFG=r.config||{};lsS(CFGK,CFG);aplicaConfig();try{aplicaProvs();if(current().id==='pedidos'&&$('#modal').hidden)render()}catch(e){}
+  try{const r=await panelApi('GET','config');const nueva=JSON.stringify(r.config||{});if(nueva===JSON.stringify(CFG||{}))return;CFG=r.config||{};lsS(CFGK,CFG);aplicaConfig();try{procesaLlegos()}catch(e){}try{aplicaProvs();if(current().id==='pedidos'&&$('#modal').hidden)render()}catch(e){}
     if(!$('#lock').hidden&&!pinBuf&&!pinNuevo)showLock();else if(user&&['equipo','fichar'].includes(current().id)&&$('#modal').hidden)render()}catch(e){}}
 /* Correcciones del móvil (config.fix, con «at») y cambios de la tablet (f.cam): gana el más reciente (dueño, 23 nov 2026: «no puedo cambiarle el fichaje»). */
 function efFix(f){const x=((CFG&&CFG.fix)||{})[f.p+'|'+f.in];const e=efF(f);if(!x)return e;if(x.x)return null;e.corr=true;
@@ -2143,7 +2164,7 @@ function cargar(){let d;try{d=JSON.parse(localStorage.getItem(SK)||'null')}catch
 cargar();try{sanea()}catch(e){}try{achicaFotos()}catch(e){}
 if(!aplicaConfig())aplicaEquipo(lsJ(EQK,null));
 addEventListener('online',()=>{if(panelSucio)subePanel();leeConfig()});
-setInterval(leeConfig,30*60e3);
+setInterval(leeConfig,3*60e3); /* 10 dic 2026: cada 3 min, para recoger pronto el «Ha llegado» y las marcas de pedido del móvil */
 setInterval(()=>{try{if(current().id==='pedidos'&&$('#modal').hidden&&document.visibilityState==='visible'){pedLeido=Date.now();leeConfig()}}catch(e){}},60e3);
 setInterval(()=>{if(panelSucio&&Date.now()-panelUlt>(VIVO_MODO==='redis'?55:170)*60e3)subePanel()},5*60e3);
 setInterval(()=>subeVivo(false),15e3);

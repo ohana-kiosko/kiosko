@@ -471,9 +471,25 @@ module.exports = async (req, res) => {
         if ('q' in x || x.pv) c.pedAjuste[k] = x; else delete c.pedAjuste[k];
       });
       Object.entries(pp).forEach(([k, v]) => { k = String(k).slice(0, 80); if (!k) return; if (v) c.provProd[k] = String(v).slice(0, 60); else delete c.provProd[k]; });
+      // 10 dic 2026 (dueño): «que aparezca un tic cuando el pedido esté hecho… los productos ya pedidos en verde claro… si al rato hay
+      // que pedirle algo más, que sepamos qué está pedido y qué no… y cuando se le dé a "Ha llegado", eso desaparece».
+      // pedPedido = {clave del producto (nm:…): cuándo se pidió}. pedLlego = avisos de «Ha llegado» dados en el móvil, que la tablet
+      // recoge (suma al almacén y quita las faltas) y marca como hechos.
+      c.pedPedido = c.pedPedido && typeof c.pedPedido === 'object' ? c.pedPedido : {};
+      c.pedLlego = Array.isArray(c.pedLlego) ? c.pedLlego : [];
+      const pm = b.pm && typeof b.pm === 'object' ? b.pm : {};
+      Object.entries(pm).forEach(([k, v]) => { k = String(k).slice(0, 120); if (!k) return; if (v) c.pedPedido[k] = ahora; else delete c.pedPedido[k]; });
+      if (b.llego && typeof b.llego === 'object' && Array.isArray(b.llego.nks)) {
+        const nks = b.llego.nks.map(x => String(x).slice(0, 120)).filter(Boolean).slice(0, 200);
+        nks.forEach(k => delete c.pedPedido[k]);
+        c.pedLlego.push({ id: 'l' + ahora.toString(36) + crypto.randomBytes(2).toString('hex'), pv: String(b.llego.pv || '').slice(0, 60), nks, t: ahora, por: q });
+      }
+      if (b.llegoHecho) { const e = c.pedLlego.find(x => x.id === b.llegoHecho); if (e && !e.hecho) e.hecho = ahora; }
+      Object.keys(c.pedPedido).forEach(k => { if (ahora - c.pedPedido[k] > 30 * 864e5) delete c.pedPedido[k]; });
+      c.pedLlego = c.pedLlego.filter(e => ahora - e.t < 3 * 864e5).slice(-60);
       c.t = ahora;
       await escribir('kiosko/config.json', c);
-      return res.status(200).json({ ok: true, t: c.t, pedAjuste: c.pedAjuste, provProd: c.provProd });
+      return res.status(200).json({ ok: true, t: c.t, pedAjuste: c.pedAjuste, provProd: c.provProd, pedPedido: c.pedPedido, pedLlego: c.pedLlego });
     }
     if (b.a === 'config' && q === 'dueno') {
       const c = b.config;
@@ -492,6 +508,7 @@ module.exports = async (req, res) => {
       });
       // Los ajustes del pedido se guardan aparte (a:'pedido'); aquí se conservan los del servidor para no pisar lo que haya cambiado la tablet.
       if (antes.pedAjuste) c.pedAjuste = antes.pedAjuste; else delete c.pedAjuste;
+      ['pedPedido', 'pedLlego'].forEach(k => { if (antes[k]) c[k] = antes[k]; else delete c[k]; });
       if (antes.provProd) c.provProd = antes.provProd; else delete c.provProd;
       if (c.horario != null && !Array.isArray(c.horario)) delete c.horario;
       c.t = Date.now();

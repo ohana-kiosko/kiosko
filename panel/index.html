@@ -811,20 +811,26 @@ function telDe(nm){const c=config();if(c.provTel&&c.provTel[nm]!=null)return c.p
      lo cambia también en su almacén al recoger la configuración. Si es una falta escrita a mano, va en pedAjuste[…].pv.
    Las líneas repetidas del mismo producto (dos personas apuntaron la misma falta) se juntan en una. */
 const nmK=nm=>'nm:'+String(nm||'').trim().toLowerCase();
-function agrupaPed(){const c=config(),A=c.pedAjuste||{},PP=c.provProd||{},P=(VIVO&&VIVO.pedidos)||{},G={};
+/* Ya pedido / ha llegado (dueño, 10 dic 2026): config.pedPedido[clave] = cuándo se pidió (se ve en verde claro con ✓). Lo que se dio por
+   llegado en el móvil se esconde hasta que la tablet lo recoge y vuelve a mandar la lista (pedLlego). */
+function llegadoOculto(k){const c=config(),vt=(VIVO&&(VIVO.t||VIVO.recibido))||0;return (c.pedLlego||[]).some(e=>(e.nks||[]).includes(k)&&(!e.hecho||vt<e.hecho+20e3))}
+function agrupaPed(){const c=config(),A=c.pedAjuste||{},PP=c.provProd||{},PM=c.pedPedido||{},P=(VIVO&&VIVO.pedidos)||{},G={};
   Object.entries(P).forEach(([pv0,L])=>(L||[]).forEach(r=>{const k=nmK(r.nm),a=A[k]||A[pv0+'|'+String(r.nm||'').trim().toLowerCase()]||null;
     const pv=(r.k&&PP[r.k])||(a&&a.pv)||pv0,g=(G[pv]=G[pv]||new Map()),x=g.get(k);
     if(x){if(r.who&&!x.whos.includes(r.who))x.whos.push(r.who);if(r.t&&(!x.t||r.t>x.t))x.t=r.t;if(!x.sk&&r.k)x.sk=r.k;return}
     const y=Object.assign({},r,{k,sk:r.k||null,pv0,pv,whos:r.who?[r.who]:[],q0:r.q,movido:pv!==pv0});
-    if(a&&'q' in a){y.aj=true;y.fuera=a.q===null;if(a.q!==null)y.q=a.q}g.set(k,y)}));
-  return Object.fromEntries(Object.entries(G).map(([pv,m])=>[pv,[...m.values()]]))}
+    if(a&&'q' in a){y.aj=true;y.fuera=a.q===null;if(a.q!==null)y.q=a.q}y.pedido=PM[k]||0;if(llegadoOculto(k))return;g.set(k,y)}));
+  return Object.fromEntries(Object.entries(G).map(([pv,m])=>[pv,[...m.values()]]).filter(([pv,l])=>l.length))}
 const lineasPed=pv=>agrupaPed()[pv]||[];
-const textoPedido=pv=>`Hola, pedido del Kiosko Ohana Tres Piedras:\n`+lineasPed(pv).filter(r=>!r.fuera).map(r=>`- ${r.q} de ${r.nm}`).join('\n')+`\nGracias.`;
+const porPedir=pv=>lineasPed(pv).filter(r=>!r.fuera&&!r.pedido);
+/* Si ya se pidió algo y luego se añade más, el mensaje lleva solo lo nuevo. */
+const textoPedido=pv=>{const L=lineasPed(pv).filter(r=>!r.fuera),N=L.filter(r=>!r.pedido),ya=N.length&&N.length<L.length;
+  return (ya?`Hola, somos del Kiosko Ohana Tres Piedras. Añade por favor al pedido:\n`:`Hola, pedido del Kiosko Ohana Tres Piedras:\n`)+(N.length?N:L).map(r=>`- ${r.q} de ${r.nm}`).join('\n')+`\nGracias.`};
 const todosProvs=()=>{const c=config();return [...new Set([...((VIVO&&VIVO.provs)||[]).map(p=>p.nm),...Object.keys(c.provTel||{}),...Object.keys(agrupaPed())])].filter(Boolean).sort((a,b)=>a.localeCompare(b,'es'))};
 /* Cambia el proveedor de una línea (y lo recuerda). Devuelve el texto del aviso. */
 /* 2 dic 2026: los ajustes del pedido se guardan aparte en el servidor (a:'pedido'), para que la tablet y el móvil los compartan
    sin pisarse. P = {aj:{clave:{q,pv}|null}, pp:{clave del almacén: proveedor|null}}. */
-async function guardaPed(P,msg){try{const r=await api('POST','pedido',{aj:P.aj||{},pp:P.pp||{}});const c=config();c.pedAjuste=r.pedAjuste||{};c.provProd=r.provProd||{};toast(msg||'Guardado. La tablet lo ve al momento.');return true}
+async function guardaPed(P,msg){try{const r=await api('POST','pedido',Object.assign({aj:P.aj||{},pp:P.pp||{}},P.pm?{pm:P.pm}:{},P.llego?{llego:P.llego}:{}));const c=config();c.pedAjuste=r.pedAjuste||{};c.provProd=r.provProd||{};c.pedPedido=r.pedPedido||{};c.pedLlego=r.pedLlego||[];toast(msg||'Guardado. La tablet lo ve al momento.');return true}
   catch(e){toast('No se pudo guardar: '+e.message);return false}finally{pinta()}}
 function mueveProv(r,pv,P){const c=config();P.aj=P.aj||{};P.pp=P.pp||{};
   if(r.sk){if(pv===r.pv0&&!(c.provProd||{})[r.sk])return;P.pp[r.sk]=pv}
@@ -875,13 +881,15 @@ function vPedidos(){
   const todos=[...new Set([...(VIVO.provs||[]).map(p=>p.nm),...Object.keys(c.provTel||{})])];
   let h=`<p class="muted" style="margin:0;font-size:13px"><span class="dot ${viejo()?'off':''}"></span>Lista de la tablet <b id="vh">${haceS(VIVO.recibido||VIVO.t)}</b>. Entra solo lo que baja del mínimo y lo que apuntan los camareros con «Apuntar falta».</p>`;
   h+=pvs.length?pvs.map(pv=>{const l=G[pv],tel=telWa(telDe(pv)),e=c.enviados&&c.enviados[pv];const txt=textoPedido(pv);
-    return `<section class="card"><div class="row"><h2 style="margin:0">${esc(pv)}</h2><span class="pill p-mute">${l.filter(r=>!r.fuera).length} ${l.filter(r=>!r.fuera).length===1?'cosa':'cosas'}</span><span class="sp"></span>${e&&Date.now()-e.t<4*864e5?`<span class="pill p-ok">Enviado ${e.t>new Date().setHours(0,0,0,0)?'hoy':diaCorto(ymd(e.t))} a las ${hhmm(e.t)}</span>`:''}</div>
-     <table style="margin-top:8px"><thead><tr><th>Producto</th><th class="r">Hay</th><th class="r">Pedir</th></tr></thead><tbody>${l.map(r=>`<tr${r.fuera?' style="opacity:.55"':''}><td><b${r.fuera?' style="text-decoration:line-through"':''}>${esc(r.nm)}</b>${r.whos.length?`<div class="muted" style="font-size:12.5px">${r.whos.length>1?'Lo apuntaron '+r.whos.map(esc).join(' y '):'Lo apuntó '+esc(r.whos[0])}${r.t?' a las '+hhmm(r.t):''}</div>`:''}${r.movido?`<div class="muted" style="font-size:12px">antes en ${esc(r.pv0)}</div>`:''}</td><td class="r">${esc(r.hay)}</td>
+    const vale=l.filter(r=>!r.fuera),nP=vale.filter(r=>r.pedido).length,hecho=vale.length&&nP===vale.length;
+    return `<section class="card"${hecho?' style="border-color:#3E8E4A"':''}><div class="row"><h2 style="margin:0">${hecho?'<span style="color:#2F7D3A">✓</span> ':''}${esc(pv)}</h2><span class="pill p-mute">${vale.length} ${vale.length===1?'cosa':'cosas'}</span>${hecho?'<span class="pill p-ok">✓ Pedido hecho</span>':nP?`<span class="pill p-warn">${vale.length-nP} sin pedir</span>`:''}<span class="sp"></span>${e&&Date.now()-e.t<4*864e5?`<span class="pill p-ok">Enviado ${e.t>new Date().setHours(0,0,0,0)?'hoy':diaCorto(ymd(e.t))} a las ${hhmm(e.t)}</span>`:''}</div>
+     <table style="margin-top:8px"><thead><tr><th style="width:44px"></th><th>Producto</th><th class="r">Hay</th><th class="r">Pedir</th></tr></thead><tbody>${l.map(r=>`<tr${r.fuera?' style="opacity:.55"':r.pedido?' style="background:#E4F4E2"':''}><td>${r.fuera?'':`<button class="btn sm" data-pm="${esc(r.k)}" aria-pressed="${r.pedido?'true':'false'}" aria-label="${r.pedido?'Ya pedido: quitar la marca':'Marcar como pedido'} ${esc(r.nm)}" style="width:38px;height:38px;padding:0;font-size:18px;font-weight:800;${r.pedido?'background:#3E8E4A;border-color:#3E8E4A;color:#fff':'color:#bbb'}">✓</button>`}</td><td><b${r.fuera?' style="text-decoration:line-through"':''}>${esc(r.nm)}</b>${r.pedido?`<div style="font-size:12px;color:#2F7D3A;font-weight:600">Pedido ${r.pedido>new Date().setHours(0,0,0,0)?'hoy':diaCorto(ymd(r.pedido))} a las ${hhmm(r.pedido)}</div>`:''}${r.whos.length?`<div class="muted" style="font-size:12.5px">${r.whos.length>1?'Lo apuntaron '+r.whos.map(esc).join(' y '):'Lo apuntó '+esc(r.whos[0])}${r.t?' a las '+hhmm(r.t):''}</div>`:''}${r.movido?`<div class="muted" style="font-size:12px">antes en ${esc(r.pv0)}</div>`:''}</td><td class="r">${esc(r.hay)}</td>
        <td class="r"><button class="btn sm" data-aj="${esc(r.k)}" data-pv="${esc(pv)}" style="min-width:92px;justify-content:flex-end;text-align:right;white-space:normal;font-weight:700;${r.aj?'border-color:var(--accent);':''}" aria-label="Cambiar la cantidad de ${esc(r.nm)}">${r.fuera?'No se pide':esc(r.q)} ✎</button>${r.aj?`<div class="muted" style="font-size:11.5px;margin-top:2px">tablet: ${esc(r.q0)}</div>`:''}</td></tr>`).join('')}</tbody></table>
-     <p class="muted" style="font-size:12.5px;margin:6px 0 0">Toca la cantidad para cambiarla, cambiar el proveedor o quitar el producto de este pedido.</p>
+     <p class="muted" style="font-size:12.5px;margin:6px 0 0">Toca la cantidad para cambiarla, cambiar el proveedor o quitar el producto. El ✓ marca lo que ya está pedido (se pone solo al enviar por WhatsApp o copiar); si luego añades algo, el mensaje lleva solo lo nuevo.</p>
      <details style="margin-top:8px"><summary class="muted" style="font-size:13px;cursor:pointer">Ver el mensaje</summary><pre class="msg">${esc(txt)}</pre></details>
-     <div class="row" style="margin-top:10px">${tel?`<a class="btn pri wa" href="https://wa.me/${tel}?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener" data-env="${esc(pv)}">Enviar por WhatsApp</a>`:`<button class="btn pri" data-tel="${esc(pv)}">Poner su WhatsApp</button>`}
+     <div class="row" style="margin-top:10px">${tel?`<a class="btn pri wa" href="https://wa.me/${tel}?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener" data-env="${esc(pv)}">${hecho?'Volver a enviar':nP?'Enviar lo nuevo':'Enviar por WhatsApp'}</a>`:`<button class="btn pri" data-tel="${esc(pv)}">Poner su WhatsApp</button>`}
      <button class="btn sm" data-tel="${esc(pv)}">${tel?'Cambiar teléfono':'Teléfono'}</button><button class="btn sm" data-cp="${esc(pv)}">Copiar</button><button class="btn sm" data-mt="${esc(pv)}">Pasar todo a…</button></div>
+     <div class="row" style="margin-top:8px;gap:8px">${hecho?'':`<button class="btn" data-pmt="${esc(pv)}" style="flex:1">✓ Marcar todo como pedido</button>`}<button class="btn${hecho?' pri':''}" data-lle="${esc(pv)}" style="flex:1${hecho?';background:#3E8E4A;border-color:#3E8E4A':''}">${pv==='Makro'?'Comprado':'Ha llegado'}</button></div>
      ${tel?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">Se abre WhatsApp con el pedido escrito para ${esc(telDe(pv))}. Solo falta darle a enviar.</p>`:''}</section>`}).join('')
    :`<section class="card"><p style="margin:0"><b>No hay nada por pedir.</b></p><p class="muted" style="margin:4px 0 0;font-size:13px">Cuando algo baje del mínimo o un camarero apunte una falta, sale aquí.</p></section>`;
   h+=`<section class="card"><h2>Teléfonos de los proveedores</h2><div class="list">${todos.map(nm=>{const t=telDe(nm);return `<button class="it" data-tel="${esc(nm)}"><div class="sp"><div class="t">${esc(nm)}</div><div class="s">${t?esc(t):'Sin WhatsApp'}</div></div><span class="pill ${t&&telWa(t)?'p-ok':'p-warn'}">${t&&telWa(t)?'WhatsApp':'Poner'}</span></button>`}).join('')||'<p class="muted" style="margin:0">La tablet aún no ha mandado proveedores.</p>'}</div>
@@ -891,9 +899,25 @@ function aPedidos(){
   $$('[data-aj]').forEach(b=>b.onclick=()=>ajustaPed(b.dataset.pv,b.dataset.aj));
   $$('[data-tel]').forEach(b=>b.onclick=()=>editaTel(b.dataset.tel));
   const nv=$('#pvnuevo');if(nv)nv.onclick=()=>editaTel(null);
-  $$('[data-env]').forEach(a=>a.addEventListener('click',()=>{const c=config();c.enviados=c.enviados&&typeof c.enviados==='object'?c.enviados:{};c.enviados[a.dataset.env]={t:Date.now()};guardaCfg('Apuntado como enviado.')}));
+  $$('[data-env]').forEach(a=>a.addEventListener('click',()=>{const pv=a.dataset.env;Promise.resolve(marcaPedido(pv,null,true)).finally(()=>{const c=config();c.enviados=c.enviados&&typeof c.enviados==='object'?c.enviados:{};c.enviados[pv]={t:Date.now()};guardaCfg('Enviado y marcado como pedido.')})}));
+  $$('[data-pm]').forEach(b=>b.onclick=()=>{const k=b.dataset.pm,ya=b.getAttribute('aria-pressed')==='true';guardaPed({pm:{[k]:ya?null:1}},ya?'Quitada la marca de pedido.':'Marcado como pedido.')});
+  $$('[data-pmt]').forEach(b=>b.onclick=()=>marcaPedido(b.dataset.pmt,'Todo marcado como pedido.'));
+  $$('[data-lle]').forEach(b=>b.onclick=()=>haLlegado(b.dataset.lle));
   $$('[data-mt]').forEach(b=>b.onclick=()=>mueveTodo(b.dataset.mt));
-  $$('[data-cp]').forEach(b=>b.onclick=()=>{const pv=b.dataset.cp,txt=textoPedido(pv);(navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>toast('Pedido copiado.'),()=>toast('No se pudo copiar; abre «Ver el mensaje».'))})}
+  $$('[data-cp]').forEach(b=>b.onclick=()=>{const pv=b.dataset.cp,txt=textoPedido(pv);(navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>{toast('Pedido copiado.');marcaPedido(pv,'Pedido copiado y marcado como pedido.')},()=>toast('No se pudo copiar; abre «Ver el mensaje».'))})}
+/* Marca como pedido todo lo que falte por pedir de un proveedor. */
+function marcaPedido(pv,msg,quieto){const N=porPedir(pv);if(!N.length)return null;const pm={};N.forEach(r=>pm[r.k]=1);
+  if(quieto){return api('POST','pedido',{aj:{},pp:{},pm}).then(r=>{const c=config();c.pedPedido=r.pedPedido||{};c.pedLlego=r.pedLlego||[];pinta()}).catch(()=>{});return}
+  return guardaPed({pm},msg)}
+/* «Ha llegado»: lo que está marcado como pedido (o todo, si no hay nada marcado) se da por recibido. La tablet lo suma al almacén y
+   quita las faltas; lo que se añadió después y aún no está pedido se queda en la lista. */
+function haLlegado(pv){const L=lineasPed(pv).filter(r=>!r.fuera),M=L.filter(r=>r.pedido),R=M.length?M:L,quedan=L.filter(r=>!R.includes(r));if(!R.length)return;
+  hoja(`<div class="row"><h3>${pv==='Makro'?'Comprado':'Ha llegado'} · ${esc(pv)}</h3><button class="btn sm" data-x>Cancelar</button></div>
+  <section class="card"><p style="margin:0 0 6px">Se da por recibido:</p><ul style="margin:0;padding-left:20px">${R.map(r=>`<li>${esc(r.q)} de ${esc(r.nm)}</li>`).join('')}</ul>
+   ${quedan.length?`<p class="muted" style="font-size:13px;margin:10px 0 0">Se queda en la lista, porque aún no está pedido: ${quedan.map(r=>esc(r.nm)).join(', ')}.</p>`:''}
+   <p class="muted" style="font-size:13px;margin:10px 0 0">La tablet lo suma al almacén y lo quita de los pedidos.</p>
+   <button class="btn pri" id="llok" style="margin-top:12px;width:100%">Sí, ${pv==='Makro'?'está comprado':'ha llegado'}</button></section>`,(o,cierra)=>{
+    o.querySelector('#llok').onclick=()=>{cierra();guardaPed({llego:{pv,nks:R.map(r=>r.k)}},`${pv}: recibido. Desaparece de los pedidos.`)}})}
 function editaTel(nm){const c=config();hoja(`<div class="row"><h3>${nm?esc(nm):'Nuevo proveedor'}</h3><button class="btn sm" data-x>Cancelar</button></div>
   <section class="card" style="display:flex;flex-direction:column;gap:12px">${nm?'':'<label class="f">Nombre<input class="inp" id="tn" maxlength="40"></label>'}
   <label class="f">Móvil de WhatsApp para los pedidos<input class="inp" id="tt" type="tel" inputmode="tel" placeholder="600 000 000" value="${nm?esc(telDe(nm)):''}"></label>

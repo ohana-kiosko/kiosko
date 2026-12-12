@@ -869,7 +869,15 @@ function boardHTML(){
     <button class="acard new" id="newacc">+ Abrir cuenta</button>
    </div></section>`;
 }
-V.tpv=()=>{
+/* Dueño, 12 dic 2026: «en Sin alcohol, en Refresco pon todos los refrescos (Kas naranja, Kas limón, Kas manzana…, todo); fuera solo
+   Trabajadores (el refresco de los trabajadores a 1 €)». Cualquier producto de «Sin alcohol» que no sea agua, energética ni el de
+   trabajadores pasa a ser un sabor dentro de «Refresco» (también los que se creen nuevos). Cada sabor cobra su propio precio. */
+function agrupaRefrescos(){const R=prod('refresco');if(!R)return;R.opts=R.opts||[];
+  MENU.forEach(m=>{if(m.c!=='Sin alcohol'||m===R||m.par==='refresco'||m.opts)return;const n=norm(m.nm||'');
+    if(['agua','energetica'].includes(m.id)||/agua|trabajador|energ|red ?bull|monster|burn/.test(n))return;
+    m.hide=1;m.par='refresco';if(!R.opts.some(o=>o[0]===m.id))R.opts.push([m.id,m.nm])});
+  R.opts=R.opts.filter(o=>prod(o[0]))}
+V.tpv=()=>{try{agrupaRefrescos()}catch(e){}
   const a=ACC[cur],tot=accTotal(cur),pend=tot-a.paid,st=accState(cur);
   return `${boardHTML()}
   <div class="tpv2">
@@ -2161,7 +2169,7 @@ function cargar(){let d;try{d=JSON.parse(localStorage.getItem(SK)||'null')}catch
   CAJA=d.CAJA||null;cierreRes=d.cierreRes||null;
   if(d.dia===hoyK()||(d.CAJA&&d.CAJA.abierta)){SALES=d.SALES||[];COBROS=d.COBROS||[];cierreHecho=false;if(!CAJA&&COBROS.length)CAJA={abierta:true,desde:COBROS[0].t||Date.now(),fondo:0,por:'—',auto:true}}
   else{SALES=[];COBROS=[];cierreHecho=false;ACCS.forEach(n=>{const a=ACC[n];if(a&&a.paid&&a.paidAt)a.hidden=true})}}
-cargar();try{sanea()}catch(e){}try{achicaFotos()}catch(e){}
+cargar();try{sanea()}catch(e){}try{agrupaRefrescos()}catch(e){}try{achicaFotos()}catch(e){}
 if(!aplicaConfig())aplicaEquipo(lsJ(EQK,null));
 addEventListener('online',()=>{if(panelSucio)subePanel();leeConfig()});
 setInterval(leeConfig,3*60e3); /* 10 dic 2026: cada 3 min, para recoger pronto el «Ha llegado» y las marcas de pedido del móvil */

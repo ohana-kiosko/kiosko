@@ -61,8 +61,8 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th,td{padding:8px 6px;border-top:1px solid var(--line);text-align:left;font-size:14px;vertical-align:top}
 th{font-size:12px;color:var(--muted);font-weight:600;border-top:0}
 td.r,th.r{text-align:right}
-.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--panel);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(6,1fr);padding-bottom:env(safe-area-inset-bottom,0px)}
-.tabs button{border:0;background:none;padding:10px 1px 12px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;color:var(--muted);min-height:60px;cursor:pointer}
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--panel);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(7,1fr);padding-bottom:env(safe-area-inset-bottom,0px)}
+.tabs button{border:0;background:none;padding:10px 0 12px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10.5px;letter-spacing:-.1px;color:var(--muted);min-height:60px;cursor:pointer}
 .tabs button svg{width:24px;height:24px}
 /* Balance del mes (dueño, 24 nov 2026: «como la pestaña Balance de la app del equipo») */
 .bl-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
@@ -226,8 +226,10 @@ const ICO={directo:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
  camareros:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
  balance:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M5 7h14M8 21h8"/><path d="M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/></svg>',
  ajustes:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>'};
-const NOMBRES={directo:'En directo',cajas:'Cajas',balance:'Balance',pedidos:'Pedidos',camareros:'Camareros',ajustes:'Ajustes'};
-const VISTAS={directo:[()=>vDirecto(),()=>aDirecto()],balance:[()=>vBalance(),()=>aBalance()],cajas:[()=>vCajas(),()=>aCajas()],pedidos:[()=>vPedidos(),()=>aPedidos()],camareros:[()=>vCamareros(),()=>aCamareros()],ajustes:[()=>vAjustes(),()=>aAjustes()]};
+ICO.calendario='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
+/* 12 dic 2026 (dueño): el calendario tiene su propio botón abajo («un botón más para calendario»); Balance vuelve a ser solo el mes. */
+const NOMBRES={directo:'En directo',cajas:'Cajas',balance:'Balance',calendario:'Calendario',pedidos:'Pedidos',camareros:'Camareros',ajustes:'Ajustes'};
+const VISTAS={directo:[()=>vDirecto(),()=>aDirecto()],balance:[()=>vBalance(),()=>aBalance()],calendario:[()=>vCalendario(),()=>aCalendario()],cajas:[()=>vCajas(),()=>aCajas()],pedidos:[()=>vPedidos(),()=>aPedidos()],camareros:[()=>vCamareros(),()=>aCamareros()],ajustes:[()=>vAjustes(),()=>aAjustes()]};
 if(!NOMBRES[TAB])TAB='directo';
 function pinta(){DDC=null;
   const app=$('#app');
@@ -551,7 +553,7 @@ async function cargaTiempo(a,b){const k=a+'|'+b;if(TCARGA[k])return;TCARGA[k]=1;
   const lim=masDias(hoy,-60);
   if(a<lim)await pide(`https://archive-api.open-meteo.com/v1/archive?${q}&start_date=${a}&end_date=${b<lim?b:lim}`);
   if(b>=lim&&a<=masDias(hoy,15))await pide(`https://api.open-meteo.com/v1/forecast?${q}&past_days=61&forecast_days=16`);
-  try{localStorage.setItem('ohp-tiempo',JSON.stringify(TIEMPO))}catch(e){}if(TAB==='balance'&&BSEC==='cal'&&!document.querySelector('.sheet'))pinta()}
+  try{localStorage.setItem('ohp-tiempo',JSON.stringify(TIEMPO))}catch(e){}if(TAB==='calendario'&&!document.querySelector('.sheet'))pinta()}
 /* ---- Lo que pasó cada día: caja, camareros, gasto de personal y lo que dejó ---- */
 let DDC=null;
 function datosDias(){if(DDC)return DDC;const {P}=personalVsVentas(),F=fichajes(),D={};let m=0,s=0;cierres().forEach(x=>{if(x.mg){m+=+x.mg.c||0;s+=+x.ventas||0}});const RM=s>0?m/s:null;
@@ -611,7 +613,7 @@ function vCalendario(){const hoy=ymd(Date.now()),U=umbrales();const mes=CMES||ho
       <span class="cl-n" style="${fi?'color:#B4443A;font-weight:800':''}">${i}</span><span class="cl-t">${tdTiempo(d)}</span>
       <span class="cl-m">${fi?'F':ss?'SS':pu?'P':''}</span><span class="cl-v">${y&&y.v>0&&!fu?Math.round(y.v)+' €':''}</span>${n?`<span class="cl-c">${n}👤</span>`:''}</button>`}
   const mv=k=>{const x=new Date(Y,M-1+k,15);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')};
-  return `${vProximos()}<section class="card"><div class="row" style="align-items:center"><button class="btn sm" data-cm="${mv(-1)}" aria-label="Mes anterior">‹</button><h2 style="margin:0;flex:1;text-align:center">${esc(mesTxt(mes))}</h2><button class="btn sm" data-cm="${mv(1)}" aria-label="Mes siguiente">›</button></div>
+  return `<section class="card"><div class="row" style="align-items:center"><button class="btn sm" data-cm="${mv(-1)}" aria-label="Mes anterior">‹</button><h2 style="margin:0;flex:1;text-align:center">${esc(mesTxt(mes))}</h2><button class="btn sm" data-cm="${mv(1)}" aria-label="Mes siguiente">›</button></div>
    <div class="row" style="gap:6px;justify-content:center;margin-top:8px">${['2026','2027'].map(a=>`<button class="btn sm ${String(Y)===a?'pri':''}" data-cm="${a===String(Y)?mes:a+'-'+(a===hoy.slice(0,4)?hoy.slice(5,7):'01')}">${a}</button>`).join('')}${mes!==hoy.slice(0,7)?`<button class="btn sm" data-cm="${hoy.slice(0,7)}">Hoy</button>`:''}</div>
    <div class="cl-g cl-h">${['L','M','X','J','V','S','D'].map(x=>`<div>${x}</div>`).join('')}</div><div class="cl-g">${cel}</div>
    <div class="cl-ley">${Object.entries(VAL).map(([k,[t,c,b]])=>`<span><i style="background:${b};border-color:${c}"></i>${t}</span>`).join('')}<span><i style="border:2px dashed #999"></i>Previsto</span><span><b style="color:#B4443A">F</b> festivo · <b>P</b> puente · <b>SS</b> Semana Santa</span></div>
@@ -622,6 +624,18 @@ function vCalendario(){const hoy=ymd(Date.now()),U=umbrales();const mes=CMES||ho
 function proximos(n){const hoy=ymd(Date.now()),U=umbrales(),c=config(),out=[],usa=(c.horario||[]).some(h=>h.f>=hoy&&h.f<=masDias(hoy,n-1));for(let i=0;i<n;i++){const d=masDias(hoy,i),y=datosDias().D[d];if(i===0&&y&&y.v>0&&!y.abierta)continue;
   const pr=prevision(d,U),x=DIAS[d]||{},nec=x.cam!=null?+x.cam:pr?pr.n:null;if(nec==null)continue;
   const pu=new Set((c.horario||[]).filter(h=>h.f===d).map(h=>h.p)).size;out.push({d,pr,nec,pu,usa,falta:usa?Math.max(0,nec-pu):0,val:x.val||(pr&&pr.val)})}return out}
+/* Pregunta del día en «En directo» (dueño, 12 dic 2026): «¿te hizo falta algún camarero más o te sobró alguno?». Un toque y se
+   guarda en el calendario (DIAS[hoy].cam = camareros que hacían falta), que es lo que usa la previsión del año que viene. */
+function trabajaronHoy(ahora){const h=ymd(Date.now());let n=0;try{n=new Set(fichajes().filter(f=>ymd(f.in)===h).map(f=>f.p)).size}catch(e){}return Math.max(n,ahora||0)}
+function preguntaHoy(ahora){const h=ymd(Date.now()),x=DIAS[h]||{},n=trabajaronHoy(ahora);
+  if(x.cam!=null)return `<section class="card"><div class="row" style="align-items:center"><div class="sp"><div class="muted" style="font-size:13px">Camareros que hacían falta hoy</div><b style="font-size:18px">${x.cam} ${+x.cam===1?'camarero':'camareros'}</b> <span class="muted" style="font-size:13px">(trabajaron ${n})</span></div><button class="btn sm" data-preg="cambia">Cambiar</button><button class="btn sm" data-ircal>Calendario</button></div></section>`;
+  const op=[...new Set([1,2,3,4,5,n].filter(k=>k>0))].sort((a,b)=>a-b);
+  return `<section class="card"><h2 style="margin:0 0 4px">¿Cuántos camareros hacían falta hoy?</h2><p class="muted" style="margin:0 0 10px;font-size:13px">Han trabajado ${n}. Si sobró o faltó alguno, toca el número que habría hecho falta.</p>
+   <div style="display:flex;gap:8px;flex-wrap:wrap">${op.map(k=>`<button class="btn ${k===n?'pri':''}" data-preg="${k}" style="min-width:52px;font-size:18px;font-weight:700">${k}</button>`).join('')}</div>
+   <p class="muted" style="margin:8px 0 0;font-size:12.5px">Se apunta en el Calendario para saber el año que viene cuántos poner.</p></section>`}
+function activaPregunta(){$$('[data-preg]').forEach(b=>b.onclick=async()=>{const h=ymd(Date.now());
+  if(b.dataset.preg==='cambia'){const x=Object.assign({},DIAS[h]||{});delete x.cam;DIAS[h]=x;pinta();return}
+  const datos=Object.assign({},DIAS[h]||{},{cam:+b.dataset.preg});try{const r=await api('POST','dia',{f:h,datos});DIAS=r.dias||DIAS;toast('Apuntado en el calendario.');pinta()}catch(e){toast('No se pudo guardar: '+e.message)}})}
 function avisoPersonal(){let P=[];try{P=proximos(7).filter(z=>z.falta)}catch(e){}if(!P.length)return '';
   return `<section class="card" style="border-color:#B4443A"><h2>Faltan camareros</h2><ul class="bl-ul">${P.map(z=>`<li><div>${esc(diaCorto(z.d))}${fiesta(z.d)?' · '+esc(fiesta(z.d)):puente(z.d)?' · puente':''}<small>harán falta ${z.nec}, con turno ${z.pu}</small></div><b style="color:#B4443A">faltan ${z.falta}</b></li>`).join('')}</ul>
    <button class="btn sm" data-ircal style="margin-top:8px">Ver en el calendario</button></section>`}
@@ -672,8 +686,8 @@ function fichaCal(d){const hoy=ymd(Date.now()),U=umbrales(),D=datosDias().D,y=D[
       const vacio=!val&&!tie&&!datos.festivo&&!datos.nota.trim()&&!fu&&datos.cam==null;
       try{const r=await api('POST','dia',{f:d,datos:vacio?null:datos});DIAS=r.dias||DIAS;toast('Guardado.');cierra();pinta()}catch(e){toast('No se pudo guardar: '+e.message)}}})}
 
-function vBalance(){return `<div class="bsub" role="tablist" aria-label="Balance">${[['mes','Mes'],['cal','Calendario']].map(([k,t])=>`<button role="tab" class="btn sm ${BSEC===k?'pri':''}" aria-selected="${BSEC===k}" data-bsec="${k}">${t}</button>`).join('')}</div>`+(BSEC==='cal'?vCalendario():vBalanceMes())}
-function aBalance(){$$('[data-bsec]').forEach(b=>b.onclick=()=>{BSEC=b.dataset.bsec;lsP('ohp-bsec',BSEC);pinta();scrollTo(0,0)});if(BSEC==='cal')aCalendario();else aBalanceMes()}
+function vBalance(){return vBalanceMes()}
+function aBalance(){aBalanceMes()}
 
 function vCajas(){
   const k=EST&&EST.caja;let ahora='';
@@ -751,12 +765,12 @@ const haceS=t=>{const s=Math.round((Date.now()-t)/1000);if(s<60)return 'hace '+M
 const viejo=()=>{if(!VIVO)return true;const a=Date.now()-(VIVO.recibido||VIVO.t);return a>(MODO==='redis'?4*60e3:50*60e3)};
 
 function vDirecto(){
-  if(!VIVO)return avisoPersonal()+`<div class="note">Todavía no llegan datos en directo de la tablet. Cierra y vuelve a abrir la app del kiosko en la tablet para que cargue la versión nueva; en unos minutos aparece aquí lo que pasa en caja.</div>${EST?vCajaAntigua():''}`;
+  if(!VIVO)return `<div class="note">Todavía no llegan datos en directo de la tablet. Cierra y vuelve a abrir la app del kiosko en la tablet para que cargue la versión nueva; en unos minutos aparece aquí lo que pasa en caja.</div>${EST?vCajaAntigua():''}`;
   const v=VIVO,k=v.caja||{},C=v.cobros||[];const ab=!!k.abierta;
   const S=re=>r2(C.filter(c=>tipoPago(c.how)===re).reduce((a,c)=>a+c.amt,0));const ef=S('ef'),tj=S('tj'),ot=S('ot'),tot=r2(ef+tj+ot);
   const ret=r2((v.retiradas||[]).reduce((a,x)=>a+(+x.amt||0),0));const cajon=r2((+k.fondo||0)+ef-ret);const pend=r2((v.cuentas||[]).reduce((a,x)=>a+x.p,0));
   const vivoTxt=`<span class="dot ${viejo()?'off':''}"></span>Datos de la tablet <b id="vh">${haceS(v.recibido||v.t)}</b>`;
-  let h=avisoPersonal()+`<section class="card"><div class="row"><h2 style="margin:0">${ab?'Caja abierta':'Caja cerrada'}</h2><span class="sp"></span>${ab?`<span class="pill p-ok">desde las ${hhmm(k.desde)}</span>`:'<span class="pill p-mute">cerrada</span>'}</div>
+  let h=`<section class="card"><div class="row"><h2 style="margin:0">${ab?'Caja abierta':'Caja cerrada'}</h2><span class="sp"></span>${ab?`<span class="pill p-ok">desde las ${hhmm(k.desde)}</span>`:'<span class="pill p-mute">cerrada</span>'}</div>
    <p class="muted" style="margin:6px 0 0;font-size:13px">${vivoTxt}${ab?` · la abrió ${esc(k.por||'—')} con ${eur(k.fondo)} de cambio`:''}</p>
    ${viejo()&&ab?`<div class="note" style="margin-top:8px">La tablet no manda datos desde ${hace(v.recibido||v.t)}. Mira que esté encendida, con internet y con el kiosko abierto.</div>`:''}
    ${MODO!=='redis'?`<p class="muted" style="margin:6px 0 0;font-size:12.5px">Ahora llega cada 10-20 min (almacén gratis). Para verlo cada 30 s, mira «Ajustes».</p>`:''}</section>`;
@@ -789,6 +803,7 @@ function vDirecto(){
   const U=C.slice().reverse();h+=`<section class="card"><h2>Últimos cobros</h2><table><tbody>${U.slice(0,TODOS?600:12).map(c=>`<tr><td>${hhmm(c.t)}</td><td>${esc(c.acc&&c.acc!=='Venta rápida'?c.acc:'Barra')}<div class="muted" style="font-size:12.5px">${esc(c.who||'')} · ${esc(c.how||'')}</div></td><td class="r"><b>${eur(c.amt)}</b></td></tr>`).join('')||'<tr><td class="muted">Aún no hay cobros.</td></tr>'}</tbody></table>${U.length>12?`<button class="btn sm" id="todos" style="margin-top:8px">${TODOS?'Ver menos':'Ver los '+U.length}</button>`:''}</section>`;
   // Equipo y retiradas
   const D=v.dentro||[];h+=`<section class="card"><h2>Trabajando ahora</h2>${D.length?`<div class="list">${D.map(x=>`<div class="it" style="cursor:default"><div class="sp t">${esc(x.nm)}</div><span class="pill p-ok">desde las ${hhmm(x.in)}</span></div>`).join('')}</div>`:'<p class="muted" style="margin:0">Nadie ha fichado la entrada.</p>'}</section>`;
+  h+=preguntaHoy(D.length);
   if((v.retiradas||[]).length)h+=`<section class="card"><h2>Retiradas de efectivo hoy</h2><table><tbody>${v.retiradas.map(y=>`<tr><td>${hhmm(y.t)}</td><td>${esc(y.who)}${y.nota?`<div class="muted" style="font-size:12.5px">${esc(y.nota)}</div>`:''}</td><td class="r"><b>${eur(y.amt)}</b></td></tr>`).join('')}<tr><td></td><td><b>Total</b></td><td class="r"><b>${eur(ret)}</b></td></tr></tbody></table></section>`;
   return h+vValResumen()+vPedResumen()}
 function vValResumen(){const n=EST?pendientes().length:0;return n?`<section class="card"><div class="row"><h2 style="margin:0">${n} ${n===1?'hora':'horas'} de fichaje por validar</h2><span class="sp"></span><button class="btn sm pri" data-tab="camareros">Ver</button></div></section>`:''}
@@ -796,7 +811,7 @@ let MASV=false,TODOS=false;
 function vCajaAntigua(){const k=EST.caja;return k&&k.abierta?`<section class="card"><h2>Caja abierta (datos de ${hace(EST.t)})</h2><div class="kpis"><div class="kpi big"><div class="l">Cobrado</div><div class="v">${eur(k.total)}</div></div><div class="kpi"><div class="l">Efectivo</div><div class="v">${eur(k.ef)}</div></div><div class="kpi"><div class="l">Tarjeta</div><div class="v">${eur(k.tj)}</div></div></div></section>`:''}
 function vPedResumen(){const P=(VIVO&&VIVO.pedidos)||{};const n=Object.values(P).reduce((a,l)=>a+l.length,0);if(!n)return '';
   return `<section class="card"><div class="row"><h2 style="margin:0">Hay ${n} ${n===1?'cosa':'cosas'} por pedir</h2><span class="sp"></span><button class="btn sm pri" data-tab="pedidos">Ver pedidos</button></div></section>`}
-function aDirecto(){activaGraf();activaCobrar((VIVO&&VIVO.cuentas)||[]);const ic=$('[data-ircal]');if(ic)ic.onclick=()=>{TAB='balance';BSEC='cal';lsP('ohp-bsec','cal');pinta();scrollTo(0,0)};const m=$('#masv');if(m)m.onclick=()=>{MASV=!MASV;pinta()};const t=$('#todos');if(t)t.onclick=()=>{TODOS=!TODOS;pinta()}}
+function aDirecto(){activaGraf();activaCobrar((VIVO&&VIVO.cuentas)||[]);$$('[data-ircal]').forEach(b=>b.onclick=()=>{TAB='calendario';pinta();scrollTo(0,0)});activaPregunta();const m=$('#masv');if(m)m.onclick=()=>{MASV=!MASV;pinta()};const t=$('#todos');if(t)t.onclick=()=>{TODOS=!TODOS;pinta()}}
 
 /* ---------- Pedidos (dueño, 23 nov 2026: «una pestaña para la falta, todo lo que hay que pedir; enlazar el móvil de cada proveedor y
    mandarlo desde aquí con un clic»). La lista la manda la tablet; los teléfonos puestos aquí se guardan en config.provTel y la tablet

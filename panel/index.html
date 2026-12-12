@@ -201,13 +201,15 @@ function fichajes(){const c=config();const out=[];
   c.nuevos.forEach(n=>out.push(Object.assign({},n,{k:'n|'+n.id,mano:true})));
   return out.filter(f=>f.in).sort((a,b)=>a.in-b.in)}
 const minDe=f=>f.out&&f.out>f.in?Math.round((f.out-f.in)/60000):0;
-/* Precio de la hora de cada camarero (dueño, 12 dic 2026: «Erika a 9 euros la hora»). Si tiene uno puesto en su ficha (ph), vale ese;
-   si no, el general de Ajustes. */
-const precioH=id=>{const x=id&&camDe(id);return x&&+x.ph>0?+x.ph:config().extra};
+/* Precio de la hora de cada camarero (dueño, 12 dic 2026: «Erika a 9 euros la hora… si abro un camarero nuevo le pongo el precio de su
+   hora, y si quiero subírselo, se lo retoco»). x.precios = [{desde:'AAAA-MM-DD', eur}]: cada cambio vale desde su fecha, así subir
+   el precio no cambia lo trabajado antes. Sin precio propio, el general de Ajustes. */
+function precioH(id,d){const x=id&&camDe(id);if(!x)return config().extra;d=d||ymd(Date.now());
+  const P=(x.precios||[]).filter(p=>p&&+p.eur>0&&p.desde<=d).sort((a,b)=>a.desde<b.desde?-1:1).pop();return P?+P.eur:+x.ph>0?+x.ph:config().extra}
 function semana(id,lunes,F){const fin=masDias(lunes,6);return (F||fichajes()).filter(f=>f.p===id&&ymd(f.in)>=lunes&&ymd(f.in)<=fin).reduce((a,f)=>a+minDe(f),0)}
 function resumenMes(id,mes,F){F=F||fichajes();const c=camDe(id);const sems=[];let l=lunesDe(mes+'-01');
   const hoy=ymd(Date.now());while(masDias(l,6).slice(0,7)<=mes&&l<=hoy){if(masDias(l,6).slice(0,7)===mes){const z=semRes(id,l,F),m=semana(id,l,F);sems.push({lunes:l,min:m,ord:z.o,extra:z.e,cerrada:masDias(l,6)<ymd(Date.now())})}l=masDias(l,7)}
-  const extra=sems.reduce((a,s)=>a+s.extra,0),tot=sems.reduce((a,s)=>a+s.min,0);return {sems,extra,tot,eur:r2(extra/60*precioH(id))}}
+  const extra=sems.reduce((a,s)=>a+s.extra,0),tot=sems.reduce((a,s)=>a+s.min,0);return {sems,extra,tot,eur:r2(sems.reduce((a,s)=>a+s.extra/60*precioH(id,s.lunes),0))}}
 const dentro=(id,F)=>(F||fichajes()).filter(f=>f.p===id&&!f.out).pop();
 
 /* Versión nueva del panel (30 nov 2026: «en la app no me sale»). La app del móvil puede tener el panel abierto días: «Actualizar»
@@ -417,7 +419,7 @@ function personalVsVentas(){const c=config(),V={},P={},PP={};const ap=(id,d,v)=>
   const ids=[...new Set(fichajes().map(f=>f.p))];ids.forEach(id=>{const x=camDe(id),R=reparto(id),F=fichajes().filter(f=>f.p===id&&f.out);if(!F.length)return;
     // Sueldo fijo (coste empresa de la nómina) repartido entre los días del mes, desde su primer fichaje; si no hay nómina puesta, las ordinarias a lo que vale la hora extra.
     if(x&&x.cmes){for(let d=ymd(Math.min(...F.map(f=>f.in)));d<=hoy;d=masDias(d,1))ap(id,d,x.cmes/dm(d))}
-    F.forEach(f=>{const r=R[f.k];if(!r)return;const d=ymd(f.in);ap(id,d,r.e/60*precioH(id)+(x&&x.cmes?0:r.o/60*precioH(id)))})});
+    F.forEach(f=>{const r=R[f.k];if(!r)return;const d=ymd(f.in);ap(id,d,r.e/60*precioH(id,d)+(x&&x.cmes?0:r.o/60*precioH(id,d)))})});
   return {V,P,PP}}
 /* Dueño, 23 nov 2026: beneficio real de cada día. Ventas (con IVA 10 %) − IVA − mercancía vendida (escandallo de la tablet, sin IVA)
    − personal (coste empresa con seguridad social + horas extra) = beneficio antes de IRPF; − IRPF 20 % (pago a cuenta, modelo 130,
@@ -981,7 +983,7 @@ function semRes(id,lunes,F){const fin=masDias(lunes,6),R=reparto(id);let m=0,o=0
   const ini=inicioHorario(id),ref=ini&&fin>=ini?minPrev(id,lunes,fin):ordDe(camDe(id),lunes)*60;return {m,o,e,ref}}
 /* Texto para el camarero: corto y con los totales en negrita de WhatsApp (dueño, 23 nov 2026 17:03). */
 const diaCort=d=>may(new Date(d+'T12:00:00').toLocaleDateString('es-ES',{weekday:'short',day:'numeric'}).replace('.',''));
-function sumaPago(id,keys){const R=reparto(id);let m=0,o=0,e=0;fichajes().filter(f=>f.p===id&&f.out&&keys.has(f.k)).forEach(f=>{const r=R[f.k];if(r){m+=r.m;o+=r.o;e+=r.e}});return {m,o,e,eur:r2(e/60*precioH(id))}}
+function sumaPago(id,keys){const R=reparto(id);let m=0,o=0,e=0,eu=0;fichajes().filter(f=>f.p===id&&f.out&&keys.has(f.k)).forEach(f=>{const r=R[f.k];if(r){m+=r.m;o+=r.o;e+=r.e;eu+=r.e/60*precioH(id,ymd(f.in))}});return {m,o,e,eur:r2(eu)}}
 function textoPago(id,keys){const x=camDe(id),R=reparto(id),nm=(x?x.nm:nombre(id)).split(' ')[0],t=sumaPago(id,keys);
   const L=fichajes().filter(f=>f.p===id&&f.out&&keys.has(f.k)).sort((a,b)=>a.in-b.in);
   return `*${nm} · horas*\n\n${L.map(f=>`${diaCort(ymd(f.in))}: ${hhmm(f.in)} a ${hhmm(f.out)} → ${hm(R[f.k].m)}`).join('\n')}\n\n*Total trabajado: ${hm(t.m)}*\n*Ordinarias: ${hm(t.o)}*\n*Extra: ${hm(t.e)}*\n*A pagar: ${eur(t.eur)}*`}
@@ -994,7 +996,7 @@ function extraPend(id){const c=config(),R=reparto(id),W={};
   fichajes().filter(f=>f.p===id&&f.out).sort((a,b)=>a.in-b.in).forEach(f=>{const l=lunesDe(ymd(f.in)),w=W[l]||(W[l]={l,E:0,P:0,dias:[],libres:[]}),r=R[f.k]||{e:0};w.E+=r.e;
     if(c.pagado[f.k])w.P+=+c.pagado[f.k].e||0;else{w.libres.push(f);if(r.e>0)w.dias.push({f,e:r.e})}});
   const sem=Object.values(W).map(w=>Object.assign(w,{pend:Math.max(0,w.E-w.P)})).filter(w=>w.pend>0&&w.libres.length).sort((a,b)=>a.l<b.l?-1:1);
-  const min=sem.reduce((a,w)=>a+w.pend,0);return {sem,min,eur:r2(min/60*precioH(id))}}
+  const min=sem.reduce((a,w)=>a+w.pend,0);return {sem,min,eur:r2(sem.reduce((a,w)=>a+w.pend/60*precioH(id,w.l),0))}}
 function historialExtra(id){const c=config(),G={},K=new Set(fichajes().filter(f=>f.p===id).map(f=>f.k));const L=(c.liqExtra&&c.liqExtra[id])||[];
   Object.entries(c.pagado).forEach(([k,p])=>{if(!p||!K.has(k)||p.liq)return;const g=G[p.at]||(G[p.at]={at:p.at,min:0,eur:0,dias:0,antes:1});g.min+=+p.e||0;g.eur+=+p.eur||0;g.dias++});
   return L.map(x=>Object.assign({},x)).concat(Object.values(G).filter(g=>g.min>0||g.eur>0)).sort((a,b)=>b.at-a.at)}
@@ -1006,7 +1008,7 @@ function liquidaExtra(id,despues){const c=config(),X=extraPend(id);if(!X.min){to
    <button class="btn big" data-ok style="width:100%;background:#1F9D5A;color:#fff;border-color:#1F9D5A;font-size:17px">Confirmar pago de ${hm(X.min)} (${eur(X.eur)})</button></section>`,
   (o2,cierra)=>{o2.querySelector('[data-ok]').onclick=async()=>{const ahora=Date.now(),liq='L'+ahora.toString(36),R=reparto(id);let n=0;
     X.sem.forEach(w=>{let resto=w.pend;const L=w.libres;L.forEach((f,i)=>{const r=R[f.k]||{m:minDe(f),o:minDe(f),e:0};const e=i===L.length-1?resto:Math.min(r.e,resto);resto-=e;
-      c.pagado[f.k]={at:ahora,in:f.in,out:f.out,m:r.m,o:r.o,e,eur:r2(e/60*precioH(id)),liq};n++})});
+      c.pagado[f.k]={at:ahora,in:f.in,out:f.out,m:r.m,o:r.o,e,eur:r2(e/60*precioH(id,ymd(f.in))),liq};n++})});
     c.liqExtra=c.liqExtra&&typeof c.liqExtra==='object'?c.liqExtra:{};(c.liqExtra[id]=c.liqExtra[id]||[]).push({at:ahora,min:X.min,eur:X.eur,dias:n,id:liq});
     await guardaCfg('Pagadas '+hm(X.min)+' de horas extra ('+eur(X.eur)+'). Saldo a cero.');cierra();despues&&despues()}})}
 function hojaHoras(id){const x=camDe(id);let mes=ymd(Date.now()).slice(0,7);const sel=new Set();
@@ -1041,7 +1043,7 @@ function hojaHoras(id){const x=camDe(id);let mes=ymd(Date.now()).slice(0,7);cons
     o.querySelectorAll('[data-tg]').forEach(b=>b.onclick=e=>{e.preventDefault();const k=b.dataset.tg;if(!L.find(f=>f.k===k&&f.out))return;sel.has(k)?sel.delete(k):sel.add(k);draw(o)});
     o.querySelectorAll('[data-cor]').forEach(b=>b.onclick=()=>editaFichaje(id,fichajes().find(f=>f.k===b.dataset.cor),()=>draw(o)));
     q('[data-all]',()=>{L.forEach(f=>f.out&&!c.pagado[f.k]&&sel.add(f.k));draw(o)});
-    q('[data-pay]',()=>{const R2=reparto(id),ahora=Date.now();fichajes().filter(f=>f.p===id&&f.out&&sel.has(f.k)).forEach(f=>{const r=R2[f.k];c.pagado[f.k]={at:ahora,in:f.in,out:f.out,m:r.m,o:r.o,e:r.e,eur:r2(r.e/60*precioH(id))}});
+    q('[data-pay]',()=>{const R2=reparto(id),ahora=Date.now();fichajes().filter(f=>f.p===id&&f.out&&sel.has(f.k)).forEach(f=>{const r=R2[f.k];c.pagado[f.k]={at:ahora,in:f.in,out:f.out,m:r.m,o:r.o,e:r.e,eur:r2(r.e/60*precioH(id,ymd(f.in)))}});
       sel.clear();guardaCfg('Marcado como pagado. Esos días quedan bloqueados.').then(()=>draw(o))});
     o.querySelectorAll('[data-unpay]').forEach(b=>b.onclick=()=>{if(b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='¿Quitar pagado?';b.style.background='#A3231F';b.style.borderColor='#A3231F';return}
       delete c.pagado[b.dataset.unpay];guardaCfg('Quitado. Ya se puede corregir.').then(()=>draw(o))});q('[data-none]',()=>{sel.clear();draw(o)});q('[data-add]',()=>editaFichaje(id,null,()=>draw(o)));
@@ -1054,7 +1056,7 @@ function copiaVieja(t){try{const a=document.createElement('textarea');a.value=t;
 function vCamareros(){const c=config(),F=fichajes(),hoyL=lunesDe(ymd(Date.now()));
   const act=c.camareros.filter(x=>x.activo!==false);
   const filas=act.map(x=>{const z=semRes(x.id,SEM,F),m=semana(x.id,SEM,F),o=z.ref,ex=z.e,d=dentro(x.id,F);
-    return `<button class="it" data-cam="${esc(x.id)}"><div class="sp"><div class="t">${esc(x.nm)} ${d?`<span class="pill p-ok">dentro desde ${hhmm(d.in)}</span>`:''}${accAj(x)?' <span class="pill p-mute">Productos y aparatos</span>':''}</div><div class="s">${hTxt(m)} trabajadas · ${hTxt(o)} ${inicioHorario(x.id)&&masDias(SEM,6)>=inicioHorario(x.id)?'en su horario':'ordinarias'}</div></div><div class="n">${ex?`<span class="pill p-warn">+${hTxt(ex)} extra</span>`:'<span class="pill p-mute">sin extra</span>'}</div></button><div style="display:flex;gap:6px;justify-content:flex-end;margin:-2px 0 8px"><button class="btn sm" data-hor="${esc(x.id)}">Horario${(c.horario||[]).some(h=>h.p===x.id&&h.f>=ymd(Date.now()))?' ✓':''}</button><button class="btn sm" data-wh="${esc(x.id)}">Horas y resumen</button></div>`}).join('');
+    return `<button class="it" data-cam="${esc(x.id)}"><div class="sp"><div class="t">${esc(x.nm)} ${d?`<span class="pill p-ok">dentro desde ${hhmm(d.in)}</span>`:''}${accAj(x)?' <span class="pill p-mute">Productos y aparatos</span>':''}</div><div class="s">${hTxt(m)} trabajadas · ${hTxt(o)} ${inicioHorario(x.id)&&masDias(SEM,6)>=inicioHorario(x.id)?'en su horario':'ordinarias'} · ${eur(precioH(x.id))}/h</div></div><div class="n">${ex?`<span class="pill p-warn">+${hTxt(ex)} extra</span>`:'<span class="pill p-mute">sin extra</span>'}</div></button><div style="display:flex;gap:6px;justify-content:flex-end;margin:-2px 0 8px"><button class="btn sm" data-hor="${esc(x.id)}">Horario${(c.horario||[]).some(h=>h.p===x.id&&h.f>=ymd(Date.now()))?' ✓':''}</button><button class="btn sm" data-wh="${esc(x.id)}">Horas y resumen</button></div>`}).join('');
   const mesF=ymd(Date.now()).slice(0,7);
   const resM=act.map(x=>Object.assign({x},resumenMes(x.id,MES,F)));
   const olvidos=F.filter(f=>!f.out&&Date.now()-f.in>14*3600e3);
@@ -1117,8 +1119,9 @@ function editaCam(id){const c=config();const x=id?camDe(id):null;const hoyL=lune
   <section class="card" style="display:flex;flex-direction:column;gap:12px"><label class="f">Nombre<input class="inp" id="en" maxlength="40" value="${x?esc(x.nm):''}" required></label>
    <label class="f">Coste empresa al mes (€, el de la nómina)<input class="inp" id="ec" type="text" inputmode="decimal" placeholder="1109.32" value="${x&&x.cmes?x.cmes:''}"></label>
    <p class="muted" style="font-size:12.5px;margin:-6px 0 0">Es el «COSTE EMPRESA» de abajo de la nómina: sueldo más la seguridad social de la empresa. ${x&&x.cmes?'Su hora ordinaria sale a <b>'+eur(r2(x.cmes/(ordDe(x,lunesDe(ymd(Date.now())))*52/12)))+'</b>. ':''}Las horas extra van aparte, sin seguridad social.</p>
-   <label class="f">Precio de su hora (€)<input class="inp" id="eph" type="text" inputmode="decimal" placeholder="${config().extra} (el general)" value="${x&&+x.ph>0?x.ph:''}"></label>
-   <p class="muted" style="font-size:12.5px;margin:-6px 0 0">Vacío = el general de Ajustes (${eur(config().extra)}/h).</p>
+   <div class="row" style="align-items:flex-end;gap:8px"><label class="f" style="flex:1">Precio de su hora (€)<input class="inp" id="eph" type="text" inputmode="decimal" value="${String(precioH(x&&x.id)).replace('.',',')}" style="font-size:20px;font-weight:700"></label>
+    <label class="f" style="flex:1">${x?'Desde el día':'Desde'}<input class="inp" id="ephd" type="date" value="${ymd(Date.now())}"></label></div>
+   <p class="muted" style="font-size:12.5px;margin:-6px 0 0">Si se lo subes o bajas, el precio nuevo vale desde ese día: lo trabajado antes se queda al precio de antes.${x&&(x.precios||[]).length?' Precios: '+x.precios.slice().sort((a,b)=>a.desde<b.desde?-1:1).map(p=>eur(p.eur)+' desde el '+esc(diaCorto(p.desde))).join(' · ')+'.':''}</p>
    <label class="f">Móvil (WhatsApp, para mandarle su resumen de horas)<input class="inp" id="et" type="tel" inputmode="tel" placeholder="600 000 000" value="${x&&x.tel?esc(x.tel):''}"></label>
    <div class="row"><label class="f">Horas ordinarias por semana<input class="inp" id="eo" type="number" min="0" max="60" step="0.5" inputmode="decimal" value="${x?ordDe(x,hoyL):20}"></label>
    <label class="f">Desde la semana del<input class="inp" id="ed" type="date" value="${hoyL}"></label></div>
@@ -1135,7 +1138,7 @@ function editaCam(id){const c=config();const x=id?camDe(id):null;const hoyL=lune
       const kv=o.querySelector('#ek').value.trim();if(kv&&!/^\d{4,8}$/.test(kv)){o.querySelector('#ek').focus();toast('La clave del móvil son de 4 a 8 números.');return}
       let y=x;if(!y){y={id:'c'+Date.now().toString(36),nm,activo:true,ord:[]};c.camareros.push(y)}
       {const kq=o.querySelector('#ekq');if(kq&&kq.checked)y.quitaClave=true;else if(kv)y.nuevaClave=kv}
-      y.acc=o.querySelector('#ea').checked?['ajustes']:[];y.tel=tl;{const cv=parseFloat(String(o.querySelector('#ec').value).replace(',','.'));if(cv>0)y.cmes=r2(cv);else delete y.cmes;delete y.coste;const pv=parseFloat(String(o.querySelector('#eph').value).replace(',','.'));if(pv>0)y.ph=r2(pv);else delete y.ph}y.nm=nm;y.ord=(y.ord||[]).filter(v=>v.desde!==d);if(ordDe(y,d)!==h||!y.ord.length)y.ord.push({desde:d,h});y.ord.sort((a,b)=>a.desde<b.desde?-1:1);
+      y.acc=o.querySelector('#ea').checked?['ajustes']:[];y.tel=tl;{const cv=parseFloat(String(o.querySelector('#ec').value).replace(',','.'));if(cv>0)y.cmes=r2(cv);else delete y.cmes;delete y.coste;const pv=r2(parseFloat(String(o.querySelector('#eph').value).replace(',','.'))),pd=o.querySelector('#ephd').value||ymd(Date.now());if(pv>0&&(!x||pv!==precioH(y.id,pd))){y.precios=(y.precios||[]).filter(p=>p.desde!==pd);y.precios.push({desde:x?pd:'2000-01-01',eur:pv});y.precios.sort((a,b)=>a.desde<b.desde?-1:1)}}y.nm=nm;y.ord=(y.ord||[]).filter(v=>v.desde!==d);if(ordDe(y,d)!==h||!y.ord.length)y.ord.push({desde:d,h});y.ord.sort((a,b)=>a.desde<b.desde?-1:1);
       cierra();guardaCfg()};
     const eb=o.querySelector('#eb');if(eb)eb.onclick=()=>{x.activo=x.activo===false;cierra();guardaCfg(x.activo?'Dado de alta.':'Dado de baja. Ya no sale en la tablet.')}})}
 const aHora=(d,t)=>{if(!d||!t)return null;const v=new Date(d+'T'+t+':00').getTime();return isNaN(v)?null:v};

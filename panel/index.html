@@ -201,10 +201,13 @@ function fichajes(){const c=config();const out=[];
   c.nuevos.forEach(n=>out.push(Object.assign({},n,{k:'n|'+n.id,mano:true})));
   return out.filter(f=>f.in).sort((a,b)=>a.in-b.in)}
 const minDe=f=>f.out&&f.out>f.in?Math.round((f.out-f.in)/60000):0;
+/* Precio de la hora de cada camarero (dueño, 12 dic 2026: «Erika a 9 euros la hora»). Si tiene uno puesto en su ficha (ph), vale ese;
+   si no, el general de Ajustes. */
+const precioH=id=>{const x=id&&camDe(id);return x&&+x.ph>0?+x.ph:config().extra};
 function semana(id,lunes,F){const fin=masDias(lunes,6);return (F||fichajes()).filter(f=>f.p===id&&ymd(f.in)>=lunes&&ymd(f.in)<=fin).reduce((a,f)=>a+minDe(f),0)}
 function resumenMes(id,mes,F){F=F||fichajes();const c=camDe(id);const sems=[];let l=lunesDe(mes+'-01');
   const hoy=ymd(Date.now());while(masDias(l,6).slice(0,7)<=mes&&l<=hoy){if(masDias(l,6).slice(0,7)===mes){const z=semRes(id,l,F),m=semana(id,l,F);sems.push({lunes:l,min:m,ord:z.o,extra:z.e,cerrada:masDias(l,6)<ymd(Date.now())})}l=masDias(l,7)}
-  const extra=sems.reduce((a,s)=>a+s.extra,0),tot=sems.reduce((a,s)=>a+s.min,0);return {sems,extra,tot,eur:r2(extra/60*config().extra)}}
+  const extra=sems.reduce((a,s)=>a+s.extra,0),tot=sems.reduce((a,s)=>a+s.min,0);return {sems,extra,tot,eur:r2(extra/60*precioH(id))}}
 const dentro=(id,F)=>(F||fichajes()).filter(f=>f.p===id&&!f.out).pop();
 
 /* Versión nueva del panel (30 nov 2026: «en la app no me sale»). La app del móvil puede tener el panel abierto días: «Actualizar»
@@ -414,7 +417,7 @@ function personalVsVentas(){const c=config(),V={},P={},PP={};const ap=(id,d,v)=>
   const ids=[...new Set(fichajes().map(f=>f.p))];ids.forEach(id=>{const x=camDe(id),R=reparto(id),F=fichajes().filter(f=>f.p===id&&f.out);if(!F.length)return;
     // Sueldo fijo (coste empresa de la nómina) repartido entre los días del mes, desde su primer fichaje; si no hay nómina puesta, las ordinarias a lo que vale la hora extra.
     if(x&&x.cmes){for(let d=ymd(Math.min(...F.map(f=>f.in)));d<=hoy;d=masDias(d,1))ap(id,d,x.cmes/dm(d))}
-    F.forEach(f=>{const r=R[f.k];if(!r)return;const d=ymd(f.in);ap(id,d,r.e/60*c.extra+(x&&x.cmes?0:r.o/60*c.extra))})});
+    F.forEach(f=>{const r=R[f.k];if(!r)return;const d=ymd(f.in);ap(id,d,r.e/60*precioH(id)+(x&&x.cmes?0:r.o/60*precioH(id)))})});
   return {V,P,PP}}
 /* Dueño, 23 nov 2026: beneficio real de cada día. Ventas (con IVA 10 %) − IVA − mercancía vendida (escandallo de la tablet, sin IVA)
    − personal (coste empresa con seguridad social + horas extra) = beneficio antes de IRPF; − IRPF 20 % (pago a cuenta, modelo 130,
@@ -598,7 +601,7 @@ function prevision(d,U){const D=datosDias().D,hoy=ymd(Date.now()),c=claseDia(d),
   const n=Ap.length?Math.max(1,Math.round(med(Ap.map(y=>+DIAS[y.d].cam)))):EC?Math.max(1,Math.round(v/EC.e)):Math.max(1,Math.round(med(L.map(y=>y.n||1)))),
     como=Ap.length?'ap':EC?'vol':'fich',anio=!!A.length,p=med(L.map(y=>y.p)),dj=L.filter(y=>y.deja!=null);
   return {L,v,n,como,anio,p,deja:dj.length?med(dj.map(y=>y.deja)):null,val:v>=U.hi?'fuerte':v<=U.lo?'flojo':'normal'}}
-function costeHora(id){const x=id&&camDe(id);if(x&&x.cmes>0){const h=ordDe(x,lunesDe(ymd(Date.now())))*52/12;if(h>0)return x.cmes/h}return config().extra||10}
+function costeHora(id){const x=id&&camDe(id);if(x&&x.cmes>0){const h=ordDe(x,lunesDe(ymd(Date.now())))*52/12;if(h>0)return x.cmes/h}return precioH(id)||10}
 const tdTiempo=d=>{const t=tiempoDe(d);return t?TIEMPOS[t][0]:''};
 
 function vCalendario(){const hoy=ymd(Date.now()),U=umbrales();const mes=CMES||hoy.slice(0,7);const [Y,M]=mes.split('-').map(Number);
@@ -978,7 +981,7 @@ function semRes(id,lunes,F){const fin=masDias(lunes,6),R=reparto(id);let m=0,o=0
   const ini=inicioHorario(id),ref=ini&&fin>=ini?minPrev(id,lunes,fin):ordDe(camDe(id),lunes)*60;return {m,o,e,ref}}
 /* Texto para el camarero: corto y con los totales en negrita de WhatsApp (dueño, 23 nov 2026 17:03). */
 const diaCort=d=>may(new Date(d+'T12:00:00').toLocaleDateString('es-ES',{weekday:'short',day:'numeric'}).replace('.',''));
-function sumaPago(id,keys){const R=reparto(id);let m=0,o=0,e=0;fichajes().filter(f=>f.p===id&&f.out&&keys.has(f.k)).forEach(f=>{const r=R[f.k];if(r){m+=r.m;o+=r.o;e+=r.e}});return {m,o,e,eur:r2(e/60*config().extra)}}
+function sumaPago(id,keys){const R=reparto(id);let m=0,o=0,e=0;fichajes().filter(f=>f.p===id&&f.out&&keys.has(f.k)).forEach(f=>{const r=R[f.k];if(r){m+=r.m;o+=r.o;e+=r.e}});return {m,o,e,eur:r2(e/60*precioH(id))}}
 function textoPago(id,keys){const x=camDe(id),R=reparto(id),nm=(x?x.nm:nombre(id)).split(' ')[0],t=sumaPago(id,keys);
   const L=fichajes().filter(f=>f.p===id&&f.out&&keys.has(f.k)).sort((a,b)=>a.in-b.in);
   return `*${nm} · horas*\n\n${L.map(f=>`${diaCort(ymd(f.in))}: ${hhmm(f.in)} a ${hhmm(f.out)} → ${hm(R[f.k].m)}`).join('\n')}\n\n*Total trabajado: ${hm(t.m)}*\n*Ordinarias: ${hm(t.o)}*\n*Extra: ${hm(t.e)}*\n*A pagar: ${eur(t.eur)}*`}
@@ -991,7 +994,7 @@ function extraPend(id){const c=config(),R=reparto(id),W={};
   fichajes().filter(f=>f.p===id&&f.out).sort((a,b)=>a.in-b.in).forEach(f=>{const l=lunesDe(ymd(f.in)),w=W[l]||(W[l]={l,E:0,P:0,dias:[],libres:[]}),r=R[f.k]||{e:0};w.E+=r.e;
     if(c.pagado[f.k])w.P+=+c.pagado[f.k].e||0;else{w.libres.push(f);if(r.e>0)w.dias.push({f,e:r.e})}});
   const sem=Object.values(W).map(w=>Object.assign(w,{pend:Math.max(0,w.E-w.P)})).filter(w=>w.pend>0&&w.libres.length).sort((a,b)=>a.l<b.l?-1:1);
-  const min=sem.reduce((a,w)=>a+w.pend,0);return {sem,min,eur:r2(min/60*c.extra)}}
+  const min=sem.reduce((a,w)=>a+w.pend,0);return {sem,min,eur:r2(min/60*precioH(id))}}
 function historialExtra(id){const c=config(),G={},K=new Set(fichajes().filter(f=>f.p===id).map(f=>f.k));const L=(c.liqExtra&&c.liqExtra[id])||[];
   Object.entries(c.pagado).forEach(([k,p])=>{if(!p||!K.has(k)||p.liq)return;const g=G[p.at]||(G[p.at]={at:p.at,min:0,eur:0,dias:0,antes:1});g.min+=+p.e||0;g.eur+=+p.eur||0;g.dias++});
   return L.map(x=>Object.assign({},x)).concat(Object.values(G).filter(g=>g.min>0||g.eur>0)).sort((a,b)=>b.at-a.at)}
@@ -999,11 +1002,11 @@ function liquidaExtra(id,despues){const c=config(),X=extraPend(id);if(!X.min){to
   hoja(`<div class="row"><h3>Liquidar horas extra</h3><button class="btn sm" data-x>Cerrar</button></div>
    <section class="card"><div class="kpis"><div class="kpi"><div class="l">Horas a pagar</div><div class="v">${hm(X.min)}</div></div><div class="kpi"><div class="l">Importe</div><div class="v">${eur(X.eur)}</div></div></div>
    <ul class="bl-ul" style="margin-top:8px">${X.sem.map(w=>`<li><div>Semana del ${esc(diaCorto(w.l))}<small>${w.dias.map(d=>diaCort(ymd(d.f.in))+' '+hm(d.e)).join(' · ')||'ajuste de la semana'}</small></div><b>${hm(w.pend)}</b></li>`).join('')}</ul>
-   <p class="muted" style="font-size:13px">A ${eur(c.extra)} la hora extra. Al confirmar, estos días quedan como pagados hoy y el saldo se queda a cero.</p>
+   <p class="muted" style="font-size:13px">A ${eur(precioH(id))} la hora extra. Al confirmar, estos días quedan como pagados hoy y el saldo se queda a cero.</p>
    <button class="btn big" data-ok style="width:100%;background:#1F9D5A;color:#fff;border-color:#1F9D5A;font-size:17px">Confirmar pago de ${hm(X.min)} (${eur(X.eur)})</button></section>`,
   (o2,cierra)=>{o2.querySelector('[data-ok]').onclick=async()=>{const ahora=Date.now(),liq='L'+ahora.toString(36),R=reparto(id);let n=0;
     X.sem.forEach(w=>{let resto=w.pend;const L=w.libres;L.forEach((f,i)=>{const r=R[f.k]||{m:minDe(f),o:minDe(f),e:0};const e=i===L.length-1?resto:Math.min(r.e,resto);resto-=e;
-      c.pagado[f.k]={at:ahora,in:f.in,out:f.out,m:r.m,o:r.o,e,eur:r2(e/60*c.extra),liq};n++})});
+      c.pagado[f.k]={at:ahora,in:f.in,out:f.out,m:r.m,o:r.o,e,eur:r2(e/60*precioH(id)),liq};n++})});
     c.liqExtra=c.liqExtra&&typeof c.liqExtra==='object'?c.liqExtra:{};(c.liqExtra[id]=c.liqExtra[id]||[]).push({at:ahora,min:X.min,eur:X.eur,dias:n,id:liq});
     await guardaCfg('Pagadas '+hm(X.min)+' de horas extra ('+eur(X.eur)+'). Saldo a cero.');cierra();despues&&despues()}})}
 function hojaHoras(id){const x=camDe(id);let mes=ymd(Date.now()).slice(0,7);const sel=new Set();
@@ -1038,7 +1041,7 @@ function hojaHoras(id){const x=camDe(id);let mes=ymd(Date.now()).slice(0,7);cons
     o.querySelectorAll('[data-tg]').forEach(b=>b.onclick=e=>{e.preventDefault();const k=b.dataset.tg;if(!L.find(f=>f.k===k&&f.out))return;sel.has(k)?sel.delete(k):sel.add(k);draw(o)});
     o.querySelectorAll('[data-cor]').forEach(b=>b.onclick=()=>editaFichaje(id,fichajes().find(f=>f.k===b.dataset.cor),()=>draw(o)));
     q('[data-all]',()=>{L.forEach(f=>f.out&&!c.pagado[f.k]&&sel.add(f.k));draw(o)});
-    q('[data-pay]',()=>{const R2=reparto(id),ahora=Date.now();fichajes().filter(f=>f.p===id&&f.out&&sel.has(f.k)).forEach(f=>{const r=R2[f.k];c.pagado[f.k]={at:ahora,in:f.in,out:f.out,m:r.m,o:r.o,e:r.e,eur:r2(r.e/60*c.extra)}});
+    q('[data-pay]',()=>{const R2=reparto(id),ahora=Date.now();fichajes().filter(f=>f.p===id&&f.out&&sel.has(f.k)).forEach(f=>{const r=R2[f.k];c.pagado[f.k]={at:ahora,in:f.in,out:f.out,m:r.m,o:r.o,e:r.e,eur:r2(r.e/60*precioH(id))}});
       sel.clear();guardaCfg('Marcado como pagado. Esos días quedan bloqueados.').then(()=>draw(o))});
     o.querySelectorAll('[data-unpay]').forEach(b=>b.onclick=()=>{if(b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='¿Quitar pagado?';b.style.background='#A3231F';b.style.borderColor='#A3231F';return}
       delete c.pagado[b.dataset.unpay];guardaCfg('Quitado. Ya se puede corregir.').then(()=>draw(o))});q('[data-none]',()=>{sel.clear();draw(o)});q('[data-add]',()=>editaFichaje(id,null,()=>draw(o)));
@@ -1069,7 +1072,7 @@ function vCamareros(){const c=config(),F=fichajes(),hoyL=lunesDe(ymd(Date.now())
   <section class="card"><div class="nav"><button class="btn sm" id="mp" aria-label="Mes anterior">‹</button><b>${mesTxt(MES)}</b><button class="btn sm" id="mn" aria-label="Mes siguiente" ${MES>=mesF?'disabled':''}>›</button></div>
    <table style="margin-top:10px"><thead><tr><th>Camarero</th><th class="r">Trabajadas</th><th class="r">Extra</th><th class="r">A pagar</th></tr></thead><tbody>${resM.map(r=>`<tr><td>${esc(r.x.nm)}</td><td class="r">${hTxt(r.tot)}</td><td class="r">${hTxt(r.extra)}</td><td class="r"><b>${eur(r.eur)}</b></td></tr>`).join('')||'<tr><td colspan="4" class="muted">—</td></tr>'}
    ${resM.length>1?`<tr><td><b>Total</b></td><td class="r">${hTxt(resM.reduce((a,r)=>a+r.tot,0))}</td><td class="r">${hTxt(resM.reduce((a,r)=>a+r.extra,0))}</td><td class="r"><b>${eur(resM.reduce((a,r)=>a+r.eur,0))}</b></td></tr>`:''}</tbody></table>
-   <p class="muted" style="font-size:13px;margin:8px 0 0">Extra a ${eur(c.extra)}/h (se cambia en Ajustes). Cada semana cuenta en el mes de su domingo.</p></section>
+   <p class="muted" style="font-size:13px;margin:8px 0 0">Extra a ${eur(c.extra)}/h, o al precio de cada uno si se ha puesto en su ficha. Cada semana cuenta en el mes de su domingo.</p></section>
   <button class="btn" id="cnew">Añadir camarero</button>
   <section class="card" style="display:flex;flex-direction:column;gap:10px"><h2 style="margin:0">Espacio de los camareros</h2>
    <p class="muted" style="font-size:13px;margin:0">Lo que pongas aquí les sale en su móvil (<b>kiosko-topaz.vercel.app/panel/?camarero</b>, entran con su nombre y la clave del móvil que les pones al tocar su nombre › Cambiar). Cada uno ve solo lo suyo.</p>
@@ -1093,7 +1096,7 @@ function verCam(id){const x=camDe(id);if(!x)return;let mes=MES;
   const draw=(o)=>{const F=fichajes(),r=resumenMes(id,mes,F);const lst=F.filter(f=>f.p===id&&ymd(f.in).slice(0,7)===mes).reverse();
     o.firstChild.innerHTML=`<div class="row"><h3>${esc(x.nm)}</h3><button class="btn sm" data-ed>Cambiar</button><button class="btn sm" data-x>Cerrar</button></div>
     <button class="btn pri" data-wa style="width:100%;margin-bottom:10px">Resumen de horas para enviarle (y corregir)</button>
-    <section class="card"><dl class="kv"><dt>Horas ordinarias por semana</dt><dd>${ordDe(x,lunesDe(ymd(Date.now())))} h</dd><dt>Hora extra</dt><dd>${eur(config().extra)}</dd><dt>Móvil</dt><dd>${x.tel?esc(x.tel):'—'}</dd></dl></section>
+    <section class="card"><dl class="kv"><dt>Horas ordinarias por semana</dt><dd>${ordDe(x,lunesDe(ymd(Date.now())))} h</dd><dt>Hora extra</dt><dd>${eur(precioH(x.id))}${+x.ph>0?' (suya)':''}</dd><dt>Móvil</dt><dd>${x.tel?esc(x.tel):'—'}</dd></dl></section>
     <section class="card"><div class="nav"><button class="btn sm" data-mp aria-label="Mes anterior">‹</button><b>${mesTxt(mes)}</b><button class="btn sm" data-mn aria-label="Mes siguiente" ${mes>=ymd(Date.now()).slice(0,7)?'disabled':''}>›</button></div>
      <table style="margin-top:10px"><thead><tr><th>Semana</th><th class="r">Trabajadas</th><th class="r">Ordinarias</th><th class="r">Extra</th></tr></thead><tbody>${r.sems.map(s=>`<tr><td>${semTxt(s.lunes)}${s.cerrada?'':' <span class="pill p-mute">en curso</span>'}</td><td class="r">${hTxt(s.min)}</td><td class="r">${hTxt(s.ord)}</td><td class="r">${s.extra?'<b>'+hTxt(s.extra)+'</b>':'—'}</td></tr>`).join('')}
      <tr><td><b>Mes</b></td><td class="r"><b>${hTxt(r.tot)}</b></td><td></td><td class="r"><b>${hTxt(r.extra)}</b></td></tr></tbody></table>
@@ -1113,7 +1116,9 @@ function editaCam(id){const c=config();const x=id?camDe(id):null;const hoyL=lune
   hoja(`<div class="row"><h3>${x?'Cambiar '+esc(x.nm):'Nuevo camarero'}</h3><button class="btn sm" data-x>Cancelar</button></div>
   <section class="card" style="display:flex;flex-direction:column;gap:12px"><label class="f">Nombre<input class="inp" id="en" maxlength="40" value="${x?esc(x.nm):''}" required></label>
    <label class="f">Coste empresa al mes (€, el de la nómina)<input class="inp" id="ec" type="text" inputmode="decimal" placeholder="1109.32" value="${x&&x.cmes?x.cmes:''}"></label>
-   <p class="muted" style="font-size:12.5px;margin:-6px 0 0">Es el «COSTE EMPRESA» de abajo de la nómina: sueldo más la seguridad social de la empresa. ${x&&x.cmes?'Su hora ordinaria sale a <b>'+eur(r2(x.cmes/(ordDe(x,lunesDe(ymd(Date.now())))*52/12)))+'</b>. ':''}Las horas extra van aparte, a ${eur(config().extra)}/h sin seguridad social.</p>
+   <p class="muted" style="font-size:12.5px;margin:-6px 0 0">Es el «COSTE EMPRESA» de abajo de la nómina: sueldo más la seguridad social de la empresa. ${x&&x.cmes?'Su hora ordinaria sale a <b>'+eur(r2(x.cmes/(ordDe(x,lunesDe(ymd(Date.now())))*52/12)))+'</b>. ':''}Las horas extra van aparte, sin seguridad social.</p>
+   <label class="f">Precio de su hora (€)<input class="inp" id="eph" type="text" inputmode="decimal" placeholder="${config().extra} (el general)" value="${x&&+x.ph>0?x.ph:''}"></label>
+   <p class="muted" style="font-size:12.5px;margin:-6px 0 0">Vacío = el general de Ajustes (${eur(config().extra)}/h).</p>
    <label class="f">Móvil (WhatsApp, para mandarle su resumen de horas)<input class="inp" id="et" type="tel" inputmode="tel" placeholder="600 000 000" value="${x&&x.tel?esc(x.tel):''}"></label>
    <div class="row"><label class="f">Horas ordinarias por semana<input class="inp" id="eo" type="number" min="0" max="60" step="0.5" inputmode="decimal" value="${x?ordDe(x,hoyL):20}"></label>
    <label class="f">Desde la semana del<input class="inp" id="ed" type="date" value="${hoyL}"></label></div>
@@ -1130,7 +1135,7 @@ function editaCam(id){const c=config();const x=id?camDe(id):null;const hoyL=lune
       const kv=o.querySelector('#ek').value.trim();if(kv&&!/^\d{4,8}$/.test(kv)){o.querySelector('#ek').focus();toast('La clave del móvil son de 4 a 8 números.');return}
       let y=x;if(!y){y={id:'c'+Date.now().toString(36),nm,activo:true,ord:[]};c.camareros.push(y)}
       {const kq=o.querySelector('#ekq');if(kq&&kq.checked)y.quitaClave=true;else if(kv)y.nuevaClave=kv}
-      y.acc=o.querySelector('#ea').checked?['ajustes']:[];y.tel=tl;{const cv=parseFloat(String(o.querySelector('#ec').value).replace(',','.'));if(cv>0)y.cmes=r2(cv);else delete y.cmes;delete y.coste}y.nm=nm;y.ord=(y.ord||[]).filter(v=>v.desde!==d);if(ordDe(y,d)!==h||!y.ord.length)y.ord.push({desde:d,h});y.ord.sort((a,b)=>a.desde<b.desde?-1:1);
+      y.acc=o.querySelector('#ea').checked?['ajustes']:[];y.tel=tl;{const cv=parseFloat(String(o.querySelector('#ec').value).replace(',','.'));if(cv>0)y.cmes=r2(cv);else delete y.cmes;delete y.coste;const pv=parseFloat(String(o.querySelector('#eph').value).replace(',','.'));if(pv>0)y.ph=r2(pv);else delete y.ph}y.nm=nm;y.ord=(y.ord||[]).filter(v=>v.desde!==d);if(ordDe(y,d)!==h||!y.ord.length)y.ord.push({desde:d,h});y.ord.sort((a,b)=>a.desde<b.desde?-1:1);
       cierra();guardaCfg()};
     const eb=o.querySelector('#eb');if(eb)eb.onclick=()=>{x.activo=x.activo===false;cierra();guardaCfg(x.activo?'Dado de alta.':'Dado de baja. Ya no sale en la tablet.')}})}
 const aHora=(d,t)=>{if(!d||!t)return null;const v=new Date(d+'T'+t+':00').getTime();return isNaN(v)?null:v};

@@ -1084,7 +1084,7 @@ function preciosSem(id,l){const R=reparto(id),fin=masDias(l,6);let e=0,ee=0,o=0,
   fichajes().filter(f=>f.p===id&&f.out&&ymd(f.in)>=l&&ymd(f.in)<=fin).forEach(f=>{const r=R[f.k];if(!r)return;const p=precioH(id,ymd(f.in));e+=r.e;ee+=r.e*p;o+=r.o;oe+=r.o*p});
   const d=precioH(id,fin);return {pe:e?ee/e:d,po:o?oe/o:d}}
 const pagosDe=id=>((config().pagos)||[]).filter(p=>p&&p.p===id);
-function ordDevengo(id,r){const x=camDe(id);return x&&x.cmes>0?{eur:+x.cmes,nomina:true}:{eur:r2(r.sems.reduce((a,s)=>a+s.ord/60*preciosSem(id,s.lunes).po,0)),nomina:false}}
+function ordDevengo(id,r){const x=camDe(id);return x&&x.nom>0?{eur:+x.nom,nomina:true}:x&&x.cmes>0?{eur:+x.cmes,nomina:true}:{eur:r2(r.sems.reduce((a,s)=>a+s.ord/60*preciosSem(id,s.lunes).po,0)),nomina:false}}
 function estadoMes(id,mes){const c=config(),r=resumenMes(id,mes),W=new Set(r.sems.map(s=>s.lunes)),PW={};
   fichajes().filter(f=>f.p===id&&f.out&&W.has(lunesDe(ymd(f.in)))).forEach(f=>{const p=c.pagado[f.k];if(p){const l=lunesDe(ymd(f.in));PW[l]=(PW[l]||0)+(+p.e||0)}});
   let extPagMin=0,extPendMin=0,extPendEur=0;r.sems.forEach(s=>{const pg=Math.min(s.extra,PW[s.lunes]||0);extPagMin+=pg;const pe=Math.max(0,s.extra-pg);extPendMin+=pe;extPendEur+=pe/60*preciosSem(id,s.lunes).pe});
@@ -1092,9 +1092,9 @@ function estadoMes(id,mes){const c=config(),r=resumenMes(id,mes),W=new Set(r.sem
   const ordPag=r2(P.filter(p=>p.con==='ord').reduce((a,p)=>a+(+p.eur||0),0)),otros=r2(P.filter(p=>p.con==='otro').reduce((a,p)=>a+(+p.eur||0),0));
   const enCurso=r.sems.some(s=>!s.cerrada);
   return {mes,r,tot:r.tot,ordMin,ordEur:dv.eur,nomina:dv.nomina,ordPag,ordPend:r2(Math.max(0,dv.eur-ordPag)),extMin:r.extra,extEur:r.eur,extPagMin,extPendMin,extPendEur:r2(extPendEur),otros,enCurso}}
-const totM=s=>r2((s.nomina?0:s.ordEur)+s.extEur),faltaM=s=>r2((s.nomina?0:s.ordPend)+s.extPendEur);
+const totM=s=>r2(s.ordEur+s.extEur),faltaM=s=>r2(s.ordPend+s.extPendEur);
 const okPill=t=>`<span class="pill p-ok">✓ ${t}</span>`,pendPill=t=>`<span class="pill p-warn">${t}</span>`;
-const estOrd=s=>s.nomina?'<span class="muted">no se cuenta aquí</span>':!s.ordEur&&!s.ordMin?'<span class="muted">—</span>':s.ordPend<0.01?okPill('pagadas'):pendPill('falta '+eur(s.ordPend));
+const estOrd=s=>!s.ordEur&&!s.ordMin?'<span class="muted">—</span>':s.ordPend<0.01?okPill('pagadas'):pendPill('falta '+eur(s.ordPend));
 const estExt=s=>!s.extMin?'<span class="muted">sin extra</span>':s.extPendMin<1?okPill('pagadas'):pendPill('falta '+hm(s.extPendMin)+' · '+eur(s.extPendEur));
 /* Marca como pagados «min» minutos de extra: primero las semanas del mes «mes», luego las más antiguas. Devuelve lo que se marca. */
 function planExtra(id,min,mes){const X=extraPend(id),R=reparto(id),out=[];let resto=Math.round(min);
@@ -1159,7 +1159,7 @@ function hojaHoras(id){const x=camDe(id);let mes=ymd(Date.now()).slice(0,7),abie
     <section class="card"><div class="nav"><button class="btn sm" data-mp aria-label="Mes anterior">‹</button><b>${mesTxt(mes)}</b><button class="btn sm" data-mn aria-label="Mes siguiente" ${mes>=hoyM?'disabled':''}>›</button></div>
      ${(()=>{const T=totM(S),Fp=faltaM(S);return T>0.005?`<p style="margin:10px 0 0;font-size:18px"><b>Pagado ${eur(r2(T-Fp))} de ${eur(T)}</b> ${Fp<0.01?okPill('pagado'):pendPill('falta '+eur(Fp))}</p>`:''})()}
      <div class="kpis" style="margin-top:10px"><div class="kpi"><div class="l">Horas ordinarias</div><div class="v">${hm(S.ordMin)}</div></div><div class="kpi"><div class="l">Horas extra</div><div class="v">${hm(S.extMin)}</div></div></div>
-     <dl class="kv" style="margin-top:10px"><dt>${S.nomina?'Nómina':'Ordinarias ('+eur(S.ordEur)+')'}</dt><dd>${estOrd(S)}</dd><dt>Extra (${eur(S.extEur)})</dt><dd>${estExt(S)}</dd>${S.otros?`<dt>Otros pagos</dt><dd>${eur(S.otros)}</dd>`:''}</dl>
+     <dl class="kv" style="margin-top:10px"><dt>${S.nomina?'Nómina':'Ordinarias'} (${eur(S.ordEur)})</dt><dd>${estOrd(S)}</dd><dt>Extra (${eur(S.extEur)})</dt><dd>${estExt(S)}</dd>${S.otros?`<dt>Otros pagos</dt><dd>${eur(S.otros)}</dd>`:''}</dl>
      ${S.enCurso?'<p class="muted" style="font-size:12.5px;margin:6px 0 0">Mes en curso: cuenta hasta hoy.</p>':''}
      <details data-det ${abierto?'open':''} style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">Desglose por fecha (${L.length} ${L.length===1?'día':'días'})</summary>
      <p class="muted" style="font-size:13px;margin:8px 0">Marca los días que vas a pagar. «Corregir» cambia la hora. Los días pagados quedan bloqueados.</p>
@@ -1269,6 +1269,8 @@ const accAj=x=>x?(Array.isArray(x.acc)?x.acc.includes('ajustes'):/^(el[iy]|isa)\
 function editaCam(id){const c=config();const x=id?camDe(id):null;const hoyL=lunesDe(ymd(Date.now()));
   hoja(`<div class="row"><h3>${x?'Cambiar '+esc(x.nm):'Nuevo camarero'}</h3><button class="btn sm" data-x>Cancelar</button></div>
   <section class="card" style="display:flex;flex-direction:column;gap:12px"><label class="f">Nombre<input class="inp" id="en" maxlength="40" value="${x?esc(x.nm):''}" required></label>
+   <label class="f">Nómina: lo que le pagas al mes (€)<input class="inp" id="enm" type="text" inputmode="decimal" placeholder="750" value="${x&&x.nom?x.nom:''}"></label>
+   <p class="muted" style="font-size:12.5px;margin:-6px 0 0">Es lo que cobra por las horas de su horario. Lo que trabaje fuera de su horario son horas extra y se pagan aparte.</p>
    <label class="f">Coste empresa al mes (€, el de la nómina)<input class="inp" id="ec" type="text" inputmode="decimal" placeholder="1109.32" value="${x&&x.cmes?x.cmes:''}"></label>
    <p class="muted" style="font-size:12.5px;margin:-6px 0 0">Es el «COSTE EMPRESA» de abajo de la nómina: sueldo más la seguridad social de la empresa. ${x&&x.cmes?'Su hora ordinaria sale a <b>'+eur(r2(x.cmes/(ordDe(x,lunesDe(ymd(Date.now())))*52/12)))+'</b>. ':''}Las horas extra van aparte, sin seguridad social.</p>
    <div class="row" style="align-items:flex-end;gap:8px"><label class="f" style="flex:1">Precio de su hora (€)<input class="inp" id="eph" type="text" inputmode="decimal" value="${String(precioH(x&&x.id)).replace('.',',')}" style="font-size:20px;font-weight:700"></label>
@@ -1290,7 +1292,7 @@ function editaCam(id){const c=config();const x=id?camDe(id):null;const hoyL=lune
       const kv=o.querySelector('#ek').value.trim();if(kv&&!/^\d{4,8}$/.test(kv)){o.querySelector('#ek').focus();toast('La clave del móvil son de 4 a 8 números.');return}
       let y=x;if(!y){y={id:'c'+Date.now().toString(36),nm,activo:true,ord:[]};c.camareros.push(y)}
       {const kq=o.querySelector('#ekq');if(kq&&kq.checked)y.quitaClave=true;else if(kv)y.nuevaClave=kv}
-      y.acc=o.querySelector('#ea').checked?['ajustes']:[];y.tel=tl;{const cv=parseFloat(String(o.querySelector('#ec').value).replace(',','.'));if(cv>0)y.cmes=r2(cv);else delete y.cmes;delete y.coste;const pv=r2(parseFloat(String(o.querySelector('#eph').value).replace(',','.'))),pd=o.querySelector('#ephd').value||ymd(Date.now());if(pv>0&&(!x||pv!==precioH(y.id,pd))){y.precios=(y.precios||[]).filter(p=>p.desde!==pd);y.precios.push({desde:x?pd:'2000-01-01',eur:pv});y.precios.sort((a,b)=>a.desde<b.desde?-1:1)}}y.nm=nm;y.ord=(y.ord||[]).filter(v=>v.desde!==d);if(ordDe(y,d)!==h||!y.ord.length)y.ord.push({desde:d,h});y.ord.sort((a,b)=>a.desde<b.desde?-1:1);
+      y.acc=o.querySelector('#ea').checked?['ajustes']:[];y.tel=tl;{const cv=parseFloat(String(o.querySelector('#ec').value).replace(',','.'));if(cv>0)y.cmes=r2(cv);else delete y.cmes;{const nv=parseFloat(String(o.querySelector('#enm').value).replace(',','.'));if(nv>0)y.nom=r2(nv);else delete y.nom}delete y.coste;const pv=r2(parseFloat(String(o.querySelector('#eph').value).replace(',','.'))),pd=o.querySelector('#ephd').value||ymd(Date.now());if(pv>0&&(!x||pv!==precioH(y.id,pd))){y.precios=(y.precios||[]).filter(p=>p.desde!==pd);y.precios.push({desde:x?pd:'2000-01-01',eur:pv});y.precios.sort((a,b)=>a.desde<b.desde?-1:1)}}y.nm=nm;y.ord=(y.ord||[]).filter(v=>v.desde!==d);if(ordDe(y,d)!==h||!y.ord.length)y.ord.push({desde:d,h});y.ord.sort((a,b)=>a.desde<b.desde?-1:1);
       cierra();guardaCfg()};
     const eb=o.querySelector('#eb');if(eb)eb.onclick=()=>{x.activo=x.activo===false;cierra();guardaCfg(x.activo?'Dado de alta.':'Dado de baja. Ya no sale en la tablet.')}})}
 const aHora=(d,t)=>{if(!d||!t)return null;const v=new Date(d+'T'+t+':00').getTime();return isNaN(v)?null:v};

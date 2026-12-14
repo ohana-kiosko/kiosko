@@ -872,11 +872,16 @@ function boardHTML(){
 /* Dueño, 12 dic 2026: «en Sin alcohol, en Refresco pon todos los refrescos (Kas naranja, Kas limón, Kas manzana…, todo); fuera solo
    Trabajadores (el refresco de los trabajadores a 1 €)». Cualquier producto de «Sin alcohol» que no sea agua, energética ni el de
    trabajadores pasa a ser un sabor dentro de «Refresco» (también los que se creen nuevos). Cada sabor cobra su propio precio. */
-function agrupaRefrescos(){const R=prod('refresco');if(!R)return;R.opts=R.opts||[];
-  MENU.forEach(m=>{if(m.c!=='Sin alcohol'||m===R||m.par==='refresco'||m.opts)return;const n=norm(m.nm||'');
+/* 14 dic 2026: el acceso se llama «Refrescos» y recoge también los refrescos creados a mano en otra categoría (Kas, Fanta, Nestea…),
+   salvo Copas, Cócteles y Cafés. Cada refresco conserva su id, precio, stock e historial: solo se esconde de la lista y sale dentro
+   de «Sin alcohol → Refrescos», una sola vez (sin repetir ids ni nombres). */
+const REFRESCO_RE=/coca|cola|pepsi|fanta|kas|nestea|aquarius|sprite|7 ?up|seven ?up|tonica|tonic|schweppes|limonada|naranjada|trina|mosto|ginger ale|refresco|zero/;
+function agrupaRefrescos(){const R=prod('refresco');if(!R)return;R.nm='Refrescos';R.opts=R.opts||[];
+  MENU.forEach(m=>{if(m===R||m.par==='refresco'||m.opts||(m.hide&&m.par))return;const n=norm(m.nm||'');
     if(['agua','energetica'].includes(m.id)||/agua|trabajador|energ|red ?bull|monster|burn/.test(n))return;
+    const suelto=m.c==='Sin alcohol'||(/^x/.test(m.id)&&!['Copas','Cócteles','Cafés'].includes(m.c)&&REFRESCO_RE.test(n));if(!suelto)return;
     m.hide=1;m.par='refresco';if(!R.opts.some(o=>o[0]===m.id))R.opts.push([m.id,m.nm])});
-  R.opts=R.opts.filter(o=>prod(o[0]))}
+  const vis=new Set();R.opts=R.opts.filter(o=>{const p=prod(o[0]);if(!p)return false;const kn='n:'+norm(p.nm).trim();if(vis.has(o[0])||vis.has(kn))return false;vis.add(o[0]);vis.add(kn);o[1]=p.nm;return true})}
 V.tpv=()=>{try{agrupaRefrescos()}catch(e){}
   const a=ACC[cur],tot=accTotal(cur),pend=tot-a.paid,st=accState(cur);
   return `${boardHTML()}
@@ -1210,7 +1215,7 @@ function resumenCierreTxt(r){const x=r[7]||{},R='-'.repeat(PRN.col),cu=d=>Math.a
   lineaLR('Ventas totales',eur(r[2])),lineaLR('Cobrado en efectivo',eur(x.ef||0)),lineaLR('Cobrado con tarjeta',eur(x.tj||0))].concat(x.ot?[lineaLR('Otros',eur(x.ot))]:[]).concat([R,
   lineaLR('DATAFONO (banco)',x.datafono==null?'-':eur(x.datafono)),R,
   lineaLR('Fondo al abrir',eur(x.fondo||0))]).concat(x.retDurante?[lineaLR('Retirado en servicio',eur(x.retDurante))]:[]).concat([lineaLR('Tendria que haber',eur((x.fondo||0)+(x.ef||0)-(x.retDurante||0))),lineaLR('EFECTIVO CONTADO',x.contado==null?'-':eur(x.contado)),lineaLR('Descuadre',cu(r[4])),R,
-  lineaLR('CAMBIO QUE SE DEJA',eur(x.deja||0)),lineaLR('EFECTIVO AL SOBRE',x.retirado==null?'-':eur(x.retirado))]).concat(x.retDurante?[lineaLR('TOTAL RETIRADO',eur((x.retirado||0)+x.retDurante))].concat((x.retiradas||[]).map(y=>plano(' '+hhmm(y.t)+' '+y.who+': '+eur(y.amt)+(y.nota?' ('+y.nota+')':'')))):[]).concat(['='.repeat(PRN.col)])
+  lineaLR('CAMBIO QUE SE DEJA',eur(x.deja||0)),lineaLR('EFECTIVO RETIRADO',x.retirado==null?'-':eur(x.retirado))]).concat(x.retDurante?[lineaLR('TOTAL RETIRADO',eur((x.retirado||0)+x.retDurante))].concat((x.retiradas||[]).map(y=>plano(' '+hhmm(y.t)+' '+y.who+': '+eur(y.amt)+(y.nota?' ('+y.nota+')':'')))):[]).concat(['='.repeat(PRN.col)])
   .concat(notasCaja(x).length?['','ANOTACIONES'].concat(notasCaja(x).map(n=>plano('- '+(MOM_TXT[n.mom]||'')+(n.t?' '+hhmm(n.t):'')+(n.who?' ('+n.who+')':'')+': '+n.txt))):[]).concat(['','Firma de quien cierra:','','',' '+'_'.repeat(Math.max(10,PRN.col-2)),''])}
 function imprimirResumen(r){if(!r)return;const L=resumenCierreTxt(r);if(PRN.modo==='navegador')imprimirHTML(L.join('\n'));else enviar(ESC.ini+L.join('\n')+ESC.corte)}
 /* Eliminar una caja de pruebas (dueño, 2 dic 2026: «voy a estar haciendo pruebas y no quiero que se abra una caja y que contabilice
@@ -1237,7 +1242,7 @@ V.cierre=()=>{
     if(!Object.keys(conteoA).length&&CAJA&&CAJA.billetes)conteoA=Object.assign({},CAJA.billetes);
     const r=cierreRes, x=r&&r[7]||{};
     return `${r?`<section class="card"><h2>Caja cerrada ${cuandoTxt(x.hasta||Date.now())}</h2><div class="bd" style="display:flex;flex-direction:column;gap:12px">
-      <div class="kpis"><div class="kpi"><div class="l">Ventas</div><div class="v">${eur(r[2])}</div></div><div class="kpi"><div class="l">Efectivo</div><div class="v">${eur(x.ef||0)}</div></div><div class="kpi"><div class="l">Tarjeta</div><div class="v">${eur(x.tj||0)}</div></div><div class="kpi"><div class="l">Descuadre</div><div class="v">${Math.abs(r[4])<.005?'Cuadra':eur(r[4])}</div></div><div class="kpi"><div class="l">Datáfono</div><div class="v">${x.datafono==null?'—':eur(x.datafono)}</div></div><div class="kpi"><div class="l">Al sobre</div><div class="v">${x.retirado==null?'—':eur(x.retirado)}</div></div><div class="kpi"><div class="l">Cambio que se deja</div><div class="v">${eur(x.deja||0)}</div></div></div>
+      <div class="kpis"><div class="kpi"><div class="l">Ventas</div><div class="v">${eur(r[2])}</div></div><div class="kpi"><div class="l">Efectivo</div><div class="v">${eur(x.ef||0)}</div></div><div class="kpi"><div class="l">Tarjeta</div><div class="v">${eur(x.tj||0)}</div></div><div class="kpi"><div class="l">Descuadre</div><div class="v">${Math.abs(r[4])<.005?'Cuadra':eur(r[4])}</div></div><div class="kpi"><div class="l">Datáfono</div><div class="v">${x.datafono==null?'—':eur(x.datafono)}</div></div><div class="kpi"><div class="l">Efectivo retirado</div><div class="v">${x.retirado==null?'—':eur(x.retirado)}</div></div><div class="kpi"><div class="l">Cambio que se deja</div><div class="v">${eur(x.deja||0)}</div></div></div>
       ${notasCaja(x).length?`<div><b style="font-size:14px">Anotaciones</b>${notasHTML(notasCaja(x))}</div>`:''}
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="cimp">Imprimir resumen para el sobre</button></div></div></section>`:''}
     <section class="card" style="max-width:560px"><h2>Abrir caja</h2><div class="bd" style="display:flex;flex-direction:column;gap:12px">
@@ -1272,7 +1277,7 @@ V.cierre=()=>{
   <section class="card" style="flex:1 1 320px"><h2>2. Datáfono y cierre</h2><div class="bd" style="display:flex;flex-direction:column;gap:12px">
     <label class="f">Total del datáfono (el cierre del banco)<input class="inp" id="tjb" type="number" step="0.01" placeholder="${tj.toFixed(2)}"></label>
     <div id="tjd" class="muted" style="font-size:13px">Debería coincidir con ${eur(tj)}.</div>
-    <label class="f">Efectivo que retiras al sobre (normalmente los billetes grandes)<input class="inp" id="cret" type="number" step="0.01" min="0" inputmode="decimal" style="font-size:22px;font-weight:700" placeholder="0,00"></label>
+    <label class="f">Efectivo retirado (lo que sacas del cajón, normalmente los billetes grandes)<input class="inp" id="cret" type="number" step="0.01" min="0" inputmode="decimal" style="font-size:22px;font-weight:700" placeholder="0,00"></label>
     <details><summary style="cursor:pointer;font-size:14px;font-weight:600">Contar los billetes que metes en el sobre</summary><div class="cnt" style="margin-top:8px">${DEN.slice(0,4).map(([l,v],i)=>`<label><b>${l}</b><input type="number" min="0" inputmode="numeric" data-rden="${i}" placeholder="0"><span class="sub" data-sub-rden="${i}"></span></label>`).join('')}</div></details>
     <div class="cnttot"><span>Se queda de cambio para mañana</span><b id="cdejatot">—</b></div>
     <input type="hidden" id="cdeja" value="">
@@ -1678,7 +1683,7 @@ V.historico=()=>{
   <section class="card" style="flex:1 1 340px"><h2>Ventas por producto · hoy</h2><div class="tw"><table><thead><tr><th>Producto</th><th class="r">Uds.</th><th class="r">Importe</th></tr></thead><tbody>${rows.map(([k,v])=>`<tr><td>${prod(k).nm}</td><td class="r">${v.u}</td><td class="r">${eur(v.i)}</td></tr>`).join('')}</tbody></table></div></section></div>
   ${rankHTML("Ventas por camarero · hoy")}
   ${buscaTicketsHTML()}
-  <section class="card"><h2>Cajas cerradas</h2><div class="tw"><table><thead><tr><th>Día</th><th>Cerró</th><th class="r">Ventas</th><th class="r">Datáfono</th><th class="r">Al sobre</th><th class="r">Cambio que deja</th><th class="r">Descuadre</th><th>Anotaciones</th><th></th></tr></thead><tbody>
+  <section class="card"><h2>Cajas cerradas</h2><div class="tw"><table><thead><tr><th>Día</th><th>Cerró</th><th class="r">Ventas</th><th class="r">Datáfono</th><th class="r">Efectivo retirado</th><th class="r">Cambio que deja</th><th class="r">Descuadre</th><th>Anotaciones</th><th></th></tr></thead><tbody>
   ${HIST.map((h,hi)=>`<tr><td>${h[0]}</td><td>${esc(h[1])}</td><td class="r">${eur(h[2])}</td><td class="r">${h[7]&&h[7].datafono!=null?eur(h[7].datafono):'—'}</td><td class="r">${h[7]&&h[7].retirado!=null?'<b>'+eur(h[7].retirado)+'</b>':'—'}</td><td class="r">${h[7]?eur(h[7].deja||0):'—'}</td><td class="r">${Math.abs(h[4])<.005?'<span class="pill p-ok">Cuadra</span>':`<span class="pill ${h[4]>0?'p-warn':'p-bad'}">${h[4]>0?'+':''}${eur(h[4])}</span>`}</td><td style="max-width:260px;font-size:13px">${(()=>{const L=notasCaja(h[7]);return L.length?`<span class="pill p-warn">${L.length}</span> ${esc(L[0].txt.slice(0,60))}${L[0].txt.length>60||L.length>1?'…':''}`:'<span class="muted">—</span>'})()}</td><td style="white-space:nowrap">${h[7]?`<button class="btn sm" data-hver="${hi}">Ver</button> <button class="btn sm" data-himp="${hi}">Imprimir</button>`:''}${esAdmin()?` <button class="btn sm" data-hdel="${hi}" style="color:var(--bad);border-color:#E9A6A2">Eliminar</button>`:''}</td></tr>`).join('')}
   </tbody></table></div></section>`;
 };
@@ -1692,7 +1697,7 @@ function verCierreTab(hi){const h=HIST[hi];if(!h)return;const x=h[7]||{};
   <dl class="kv"><dt>Abrió</dt><dd>${esc(x.abrio||'—')}${x.desde?' · '+hhmm(x.desde):''}</dd><dt>Cerró</dt><dd>${esc(h[1])}${x.hasta?' · '+hhmm(x.hasta):''}</dd>
    <dt>Ventas</dt><dd>${eur(h[2])}</dd><dt>Efectivo</dt><dd>${eur(x.ef||0)}</dd><dt>Tarjeta</dt><dd>${eur(x.tj||0)}</dd><dt>Fondo al abrir</dt><dd>${eur(x.fondo||0)}</dd>
    ${x.retDurante?`<dt>Retirado durante el servicio</dt><dd>${eur(x.retDurante)}</dd>`:''}<dt>Contado</dt><dd>${x.contado==null?'—':eur(x.contado)}</dd>
-   <dt>Descuadre</dt><dd>${Math.abs(h[4])<.005?'Cuadra':eur(h[4])}</dd><dt>Al sobre</dt><dd>${eur(x.retirado||0)}</dd><dt>Cambio que deja</dt><dd>${eur(x.deja||0)}</dd></dl>
+   <dt>Descuadre</dt><dd>${Math.abs(h[4])<.005?'Cuadra':eur(h[4])}</dd><dt>Efectivo retirado</dt><dd>${eur(x.retirado||0)}</dd><dt>Cambio que deja</dt><dd>${eur(x.deja||0)}</dd></dl>
   <h3 style="margin:14px 0 6px">Anotaciones</h3>${notasHTML(notasCaja(x),'Esta caja no tiene anotaciones.')}
   ${isAdm()?`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:12px"><label class="f" style="flex:1 1 240px">Añadir anotación<input class="inp" id="hnota" maxlength="300"></label><button class="btn pri" id="hnotaok">Guardar</button></div>`:''}
   <div style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn" data-close>Cerrar</button></div>`);

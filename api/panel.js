@@ -18,6 +18,8 @@
 //   POST {a:'config', config}          (dueño)                        -> guarda config.json (sin tocar pedAjuste ni provProd)
 //   POST {a:'pedido', aj, pp}          (dueño o tablet)               -> cambia los ajustes del pedido
 //   POST {a:'enlace', acc, accId, amt} (tablet)                       -> enlace de pago de Stripe por el saldo de una cuenta
+//   POST {a:'configCambios', base, set, del, obj, ids} (dueño) -> guarda solo lo cambiado, mezclado con lo último guardado
+//   GET  ?a=configLog (dueño) -> registro de guardados y las 10 últimas copias de la configuración
 //   POST {a:'enlaceCuenta', accId}     (dueño o camarero)            -> enlace de pago de una cuenta pendiente; el importe sale de vivo.cuentas
 //   POST {a:'enlaces'} / {a:'enlaceAnula', accId|id} / {a:'enlaceAplicado', id}  (tablet) -> estado, anular, ya apuntado en caja
 //   GET  ?a=salud                      (sin clave)                    -> comprueba que el almacén lee y escribe
@@ -193,6 +195,8 @@ function datosDe(id, estado, config, regs, tablon) {
       alias: Object.fromEntries(Object.entries(al).filter(([, v]) => v === id)),
       nuevos: (c.nuevos || []).filter(n => n && n.p === id),
       horario: (c.horario || []).filter(h => h && h.p === id),
+      // Pedidos (14 dic 2026): lo mismo que ve Dirección en Pedidos, para que el camarero pueda pedir.
+      provTel: c.provTel || {}, enviados: c.enviados || {}, pedAjuste: c.pedAjuste || {}, provProd: c.provProd || {}, pedPedido: c.pedPedido || {}, pedLlego: c.pedLlego || [],
     },
     registros: regs.lista.filter(r => r.p === id),
     avisos: ((tablon && tablon.lista) || []).filter(a => paraMi(a, id)).map(a => ({ id: a.id, t: a.t, tit: a.tit, txt: a.txt, img: a.img })),
@@ -243,9 +247,12 @@ module.exports = async (req, res) => {
         const cam = ((config && config.camareros) || []).find(x => x && x.id === id);
         if (!cam || cam.activo === false || !cam.cm) return res.status(401).json({ error: 'Hay que volver a entrar.' });
         const vivo = await leeVivo().catch(() => null);
-        return res.status(200).json(Object.assign(datosDe(id, estado, config, regs, tab), { cuentas: ((vivo && vivo.cuentas) || []).filter(x => x && x.id), vivoT: (vivo && (vivo.recibido || vivo.t)) || null }));
+        // pedVivo: solo la lista de pedidos de la tablet (no lleva caja ni ventas).
+        const pedVivo = vivo ? { pedidos: vivo.pedidos || {}, provs: vivo.provs || [], t: vivo.t, recibido: vivo.recibido } : null;
+        return res.status(200).json(Object.assign(datosDe(id, estado, config, regs, tab), { cuentas: ((vivo && vivo.cuentas) || []).filter(x => x && x.id), vivoT: (vivo && (vivo.recibido || vivo.t)) || null, pedVivo }));
       }
       if (a === 'config') return res.status(200).json({ config: (await leer('kiosko/config.json')) || {} });
+      if (a === 'configLog' && q === 'dueno') { const [lg, cp] = await Promise.all([leer('kiosko/config-log.json'), leer('kiosko/config-copias.json')]); return res.status(200).json({ log: (lg && lg.lista) || [], copias: ((cp && cp.lista) || []).map(x => ({ t: x.t, config: x.config })) }); }
       if (a === 'todo' && q === 'dueno') {
         const [estado, config, vivo, regs, tab, dias] = await Promise.all([leer('kiosko/estado.json'), leer('kiosko/config.json'), leeVivo().catch(() => null), leeRegistros().catch(() => ({ lista: [] })), leeTablon().catch(() => ({ lista: [] })), leer('kiosko/dias.json').catch(() => null)]);
         return res.status(200).json({ estado: estado || null, config: config || {}, vivo: vivo || null, registros: regs.lista, avisos: tab.lista, dias: dias || {}, modo: hayRedis() ? 'redis' : 'blob' });
@@ -333,7 +340,7 @@ module.exports = async (req, res) => {
       await escribir('kiosko/enlaces.json', E);
       return res.status(200).json(Object.assign(r, { acc: c.n, vivoT: vivo && (vivo.recibido || vivo.t) }));
     }
-    if (q.startsWith('cam:')) return res.status(403).json({ error: 'No permitido' });
+    if (q.startsWith('cam:') && b.a !== 'pedido') return res.status(403).json({ error: 'No permitido' });
     // Registro diario (8 dic 2026): lo que apunta el dueño de cada día («Cómo fue el día», evento, festivo…). Una entrada por fecha,
     // así que corregir un día lo sobrescribe y nunca se duplica. Lo demás de la ficha (ventas, personal, gastos) se calcula en el panel.
     if (b.a === 'dia' && q === 'dueno') {
@@ -456,7 +463,11 @@ module.exports = async (req, res) => {
     }
     // Ajustes del pedido (2 dic 2026): los cambian el dueño desde el móvil y el administrador desde la tablet, y los dos ven lo mismo.
     // aj = {«nm:producto»: {q, pv} | null (borrar)}, pp = {clave del almacén: proveedor | null}. Se mezclan con lo que ya hay.
-    if (b.a === 'pedido' && (q === 'dueno' || q === 'tpv')) {
+    if (b.a === 'pedido' && (q === 'dueno' || q === 'tpv' || q.startsWith('cam:'))) {
+      if (q.startsWith('cam:')) {
+        const cf = (await leer('kiosko/config.json')) || {}, cam = (cf.camareros || []).find(x => x && x.id === q.slice(4));
+        if (!cam || cam.activo === false || !cam.cm) return res.status(401).json({ error: 'Hay que volver a entrar.' });
+      }
       const aj = b.aj && typeof b.aj === 'object' ? b.aj : {}, pp = b.pp && typeof b.pp === 'object' ? b.pp : {};
       if (JSON.stringify(b).length > 60000) return res.status(413).json({ error: 'Demasiados datos' });
       const c = (await leer('kiosko/config.json')) || {}, ahora = Date.now();
@@ -485,13 +496,73 @@ module.exports = async (req, res) => {
         c.pedLlego.push({ id: 'l' + ahora.toString(36) + crypto.randomBytes(2).toString('hex'), pv: String(b.llego.pv || '').slice(0, 60), nks, t: ahora, por: q });
       }
       if (b.llegoHecho) { const e = c.pedLlego.find(x => x.id === b.llegoHecho); if (e && !e.hecho) e.hecho = ahora; }
+      // «Enviado» por WhatsApp desde un móvil (Dirección o camarero): se apunta aquí para no pisar el resto de la configuración.
+      if (b.env) { c.enviados = c.enviados && typeof c.enviados === 'object' ? c.enviados : {}; c.enviados[String(b.env).slice(0, 60)] = { t: ahora, por: q }; }
       Object.keys(c.pedPedido).forEach(k => { if (ahora - c.pedPedido[k] > 30 * 864e5) delete c.pedPedido[k]; });
       c.pedLlego = c.pedLlego.filter(e => ahora - e.t < 3 * 864e5).slice(-60);
       c.t = ahora;
       await escribir('kiosko/config.json', c);
-      return res.status(200).json({ ok: true, t: c.t, pedAjuste: c.pedAjuste, provProd: c.provProd, pedPedido: c.pedPedido, pedLlego: c.pedLlego });
+      return res.status(200).json({ ok: true, t: c.t, pedAjuste: c.pedAjuste, provProd: c.provProd, pedPedido: c.pedPedido, pedLlego: c.pedLlego, enviados: c.enviados || {} });
     }
+    // Guardado por cambios (14 dic 2026). El dueño contó que «los cambios de horario y horas que hice el fin de semana no quedaron
+    // guardados». Antes el móvil mandaba la configuración ENTERA: una copia vieja (otra pantalla, otro móvil o la app abierta desde
+    // antes) pisaba lo guardado después. Ahora manda solo lo que ha cambiado y aquí se mezcla con lo último guardado:
+    //   set  = {clave: valor entero}, del = [claves a borrar],
+    //   obj  = {clave: {subclave: valor | null}}       (objetos: pagado, fix, valida, alias, liqExtra…)
+    //   ids  = {clave: {id: elemento | null}}           (listas con id: camareros, horario, nuevos, pagos…)
+    // Devuelve la configuración completa ya guardada. Cada guardado queda apuntado en kiosko/config-log.json y se guardan copias
+    // de las 10 últimas versiones (kiosko/config-copias.json) para poder recuperar algo perdido.
+    if (b.a === 'configCambios' && q === 'dueno') {
+      if (JSON.stringify(b).length > 400000) return res.status(413).json({ error: 'Demasiados datos de una vez' });
+      const antes = (await leer('kiosko/config.json')) || {};
+      const c = JSON.parse(JSON.stringify(antes)), PROT = ['t', 'pedAjuste', 'provProd', 'pedPedido', 'pedLlego'], claves = [];
+      const ok = k => typeof k === 'string' && k && !PROT.includes(k) && k.length < 60;
+      Object.entries(b.set || {}).forEach(([k, v]) => { if (ok(k)) { c[k] = v; claves.push(k); } });
+      (Array.isArray(b.del) ? b.del : []).forEach(k => { if (ok(k)) { delete c[k]; claves.push('-' + k); } });
+      Object.entries(b.obj || {}).forEach(([k, m]) => {
+        if (!ok(k) || !m || typeof m !== 'object') return;
+        if (!c[k] || typeof c[k] !== 'object' || Array.isArray(c[k])) c[k] = {};
+        Object.entries(m).forEach(([s, v]) => { if (v === null) delete c[k][s]; else c[k][s] = v; });
+        claves.push(k + '(' + Object.keys(m).length + ')');
+      });
+      Object.entries(b.ids || {}).forEach(([k, m]) => {
+        if (!ok(k) || !m || typeof m !== 'object') return;
+        const L = Array.isArray(c[k]) ? c[k] : [];
+        Object.entries(m).forEach(([id, v]) => {
+          const i = L.findIndex(x => x && x.id === id);
+          if (v === null) { if (i >= 0) L.splice(i, 1); }
+          else if (v && typeof v === 'object') { if (i >= 0) L[i] = v; else L.push(v); }
+        });
+        c[k] = L; claves.push(k + '[' + Object.keys(m).length + ']');
+      });
+      if (!Array.isArray(c.camareros)) c.camareros = [];
+      c.camareros.forEach(x => {
+        if (!x || !x.id) return;
+        const prev = (antes.camareros || []).find(y => y && y.id === x.id);
+        if (x.quitaClave) delete x.cm;
+        else if (x.nuevaClave != null && /^\d{4,8}$/.test(String(x.nuevaClave).trim())) x.cm = huellaCam(C, x.id, x.nuevaClave);
+        else if (!x.cm && prev && prev.cm) x.cm = prev.cm;
+        delete x.nuevaClave; delete x.quitaClave;
+      });
+      if (c.horario != null && !Array.isArray(c.horario)) delete c.horario;
+      if (JSON.stringify(c).length > 900000) return res.status(413).json({ error: 'La configuración ha crecido demasiado' });
+      c.t = Date.now();
+      await escribir('kiosko/config.json', c);
+      // Registro y copias: si fallan, el guardado ya está hecho.
+      try {
+        const lg = (await leer('kiosko/config-log.json')) || { lista: [] };
+        lg.lista.push({ t: c.t, base: b.base || null, alDia: !b.base || b.base === antes.t, claves: claves.slice(0, 40), disp: String(b.disp || '').slice(0, 40) });
+        lg.lista = lg.lista.slice(-400);
+        const cp = (await leer('kiosko/config-copias.json')) || { lista: [] };
+        cp.lista.push({ t: antes.t || 0, config: antes }); cp.lista = cp.lista.slice(-10);
+        await Promise.all([escribir('kiosko/config-log.json', lg), escribir('kiosko/config-copias.json', cp)]);
+      } catch (err) { console.error('config-log', err.message); }
+      return res.status(200).json({ ok: true, t: c.t, config: c });
+    }
+    // Antes (hasta el 14 dic 2026) el móvil guardaba la configuración entera con esta acción. Se deja para apps viejas, pero también
+    // queda apuntada en el registro para poder ver si una copia vieja pisó algo.
     if (b.a === 'config' && q === 'dueno') {
+      try { const lg = (await leer('kiosko/config-log.json')) || { lista: [] }; lg.lista.push({ t: Date.now(), entera: 1, disp: 'app vieja' }); lg.lista = lg.lista.slice(-400); await escribir('kiosko/config-log.json', lg); } catch (err) {}
       const c = b.config;
       if (!c || typeof c !== 'object' || !Array.isArray(c.camareros)) return res.status(400).json({ error: 'Datos no válidos' });
       if (JSON.stringify(c).length > 400000) return res.status(413).json({ error: 'Demasiados datos' });

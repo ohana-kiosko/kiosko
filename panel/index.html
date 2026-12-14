@@ -1092,8 +1092,9 @@ function estadoMes(id,mes){const c=config(),r=resumenMes(id,mes),W=new Set(r.sem
   const ordPag=r2(P.filter(p=>p.con==='ord').reduce((a,p)=>a+(+p.eur||0),0)),otros=r2(P.filter(p=>p.con==='otro').reduce((a,p)=>a+(+p.eur||0),0));
   const enCurso=r.sems.some(s=>!s.cerrada);
   return {mes,r,tot:r.tot,ordMin,ordEur:dv.eur,nomina:dv.nomina,ordPag,ordPend:r2(Math.max(0,dv.eur-ordPag)),extMin:r.extra,extEur:r.eur,extPagMin,extPendMin,extPendEur:r2(extPendEur),otros,enCurso}}
+const totM=s=>r2((s.nomina?0:s.ordEur)+s.extEur),faltaM=s=>r2((s.nomina?0:s.ordPend)+s.extPendEur);
 const okPill=t=>`<span class="pill p-ok">✓ ${t}</span>`,pendPill=t=>`<span class="pill p-warn">${t}</span>`;
-const estOrd=s=>!s.ordEur&&!s.ordMin?'<span class="muted">—</span>':s.ordPend<0.01?okPill('pagadas'):pendPill('falta '+eur(s.ordPend));
+const estOrd=s=>s.nomina?'<span class="muted">no se cuenta aquí</span>':!s.ordEur&&!s.ordMin?'<span class="muted">—</span>':s.ordPend<0.01?okPill('pagadas'):pendPill('falta '+eur(s.ordPend));
 const estExt=s=>!s.extMin?'<span class="muted">sin extra</span>':s.extPendMin<1?okPill('pagadas'):pendPill('falta '+hm(s.extPendMin)+' · '+eur(s.extPendEur));
 /* Marca como pagados «min» minutos de extra: primero las semanas del mes «mes», luego las más antiguas. Devuelve lo que se marca. */
 function planExtra(id,min,mes){const X=extraPend(id),R=reparto(id),out=[];let resto=Math.round(min);
@@ -1156,9 +1157,9 @@ function hojaHoras(id){const x=camDe(id);let mes=ymd(Date.now()).slice(0,7),abie
     <section class="card"><div class="row" style="align-items:center"><h2 style="margin:0">Horario</h2><span class="sp"></span><button class="btn sm pri" data-hor>Editar horario</button></div>
      <div class="list" style="margin-top:6px">${T.map(h=>`<div class="it" style="cursor:default"><div class="sp"><div class="t">${diaTxt(h.f)}</div>${h.nota?`<div class="s">${esc(h.nota)}</div>`:''}</div><div class="n"><b>${h.d}–${h.h}</b></div></div>`).join('')||'<p class="muted" style="margin:0">Sin turnos en las dos próximas semanas.</p>'}</div></section>
     <section class="card"><div class="nav"><button class="btn sm" data-mp aria-label="Mes anterior">‹</button><b>${mesTxt(mes)}</b><button class="btn sm" data-mn aria-label="Mes siguiente" ${mes>=hoyM?'disabled':''}>›</button></div>
-     ${(()=>{const T=r2(S.ordEur+S.extEur),Fp=r2(S.ordPend+S.extPendEur);return T>0.005?`<p style="margin:10px 0 0;font-size:18px"><b>Pagado ${eur(r2(T-Fp))} de ${eur(T)}</b> ${Fp<0.01?okPill('pagado'):pendPill('falta '+eur(Fp))}</p>`:''})()}
+     ${(()=>{const T=totM(S),Fp=faltaM(S);return T>0.005?`<p style="margin:10px 0 0;font-size:18px"><b>Pagado ${eur(r2(T-Fp))} de ${eur(T)}</b> ${Fp<0.01?okPill('pagado'):pendPill('falta '+eur(Fp))}</p>`:''})()}
      <div class="kpis" style="margin-top:10px"><div class="kpi"><div class="l">Horas ordinarias</div><div class="v">${hm(S.ordMin)}</div></div><div class="kpi"><div class="l">Horas extra</div><div class="v">${hm(S.extMin)}</div></div></div>
-     <dl class="kv" style="margin-top:10px"><dt>${S.nomina?'Nómina':'Ordinarias'} (${eur(S.ordEur)})</dt><dd>${estOrd(S)}</dd><dt>Extra (${eur(S.extEur)})</dt><dd>${estExt(S)}</dd>${S.otros?`<dt>Otros pagos</dt><dd>${eur(S.otros)}</dd>`:''}</dl>
+     <dl class="kv" style="margin-top:10px"><dt>${S.nomina?'Nómina':'Ordinarias ('+eur(S.ordEur)+')'}</dt><dd>${estOrd(S)}</dd><dt>Extra (${eur(S.extEur)})</dt><dd>${estExt(S)}</dd>${S.otros?`<dt>Otros pagos</dt><dd>${eur(S.otros)}</dd>`:''}</dl>
      ${S.enCurso?'<p class="muted" style="font-size:12.5px;margin:6px 0 0">Mes en curso: cuenta hasta hoy.</p>':''}
      <details data-det ${abierto?'open':''} style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">Desglose por fecha (${L.length} ${L.length===1?'día':'días'})</summary>
      <p class="muted" style="font-size:13px;margin:8px 0">Marca los días que vas a pagar. «Corregir» cambia la hora. Los días pagados quedan bloqueados.</p>
@@ -1220,11 +1221,11 @@ function vCamareros(){const c=config(),F=fichajes(),hoyL=lunesDe(ymd(Date.now())
    ${huerfanos().map(([id,n])=>`<div class="row" style="margin:6px 0"><div class="sp"><b>${esc(nombre(id))}</b> <span class="muted">· ${n} ${n===1?'fichaje':'fichajes'}</span></div><select class="inp" data-alias="${esc(id)}" style="max-width:52%"><option value="">¿De quién es?</option>${c.camareros.map(z=>`<option value="${esc(z.id)}">${esc(z.nm)}</option>`).join('')}<option value="-">No contar (administrador)</option></select></div>`).join('')}</section>`:''}
   ${olvidos.length?`<section class="card" style="border-color:#D9A441"><h2>Sin fichar la salida</h2><div class="list">${olvidos.map(f=>`<button class="it" data-olv="${esc(f.k)}"><div class="sp"><div class="t">${esc(nombre(f.p))} · ${diaCorto(ymd(f.in))}</div><div class="s">Entró a las ${hhmm(f.in)} y no fichó la salida</div></div><span class="pill p-warn">Corregir</span></button>`).join('')}</div></section>`:''}
   <section class="card"><div class="nav"><button class="btn sm" id="mp" aria-label="Mes anterior">‹</button><b>${mesTxt(MES)}</b><button class="btn sm" id="mn" aria-label="Mes siguiente" ${MES>=mesF?'disabled':''}>›</button></div>
-   <div class="list" style="margin-top:8px">${resM.map(s=>{const x=s.x,d=dentro(x.id,F),T=r2(s.ordEur+s.extEur),Fp=r2(s.ordPend+s.extPendEur),Pg=r2(Math.max(0,T-Fp));
+   <div class="list" style="margin-top:8px">${resM.map(s=>{const x=s.x,d=dentro(x.id,F),T=totM(s),Fp=faltaM(s),Pg=r2(Math.max(0,T-Fp));
      return `<button class="it" data-cam="${esc(x.id)}"><div class="sp"><div class="t">${esc(x.nm)} ${d?`<span class="pill p-ok">dentro desde ${hhmm(d.in)}</span>`:''}</div><div class="s">${hTxt(s.tot)} trabajadas este mes · ${eur(precioH(x.id))}/h</div></div>
      <div class="n" style="text-align:right">${T<0.01?'<span class="muted">nada que pagar</span>':`<div><b>${eur(Pg)}</b> de ${eur(T)}</div>${Fp<0.01?okPill('pagado'):pendPill('falta '+eur(Fp))}`}</div></button>
      <div style="display:flex;gap:6px;justify-content:flex-end;margin:-2px 0 8px"><button class="btn sm" data-hor="${esc(x.id)}">Horario</button><button class="btn sm" data-wh="${esc(x.id)}">Ficha</button></div>`}).join('')||'<p class="muted" style="margin:0">No hay camareros. Añade uno abajo.</p>'}</div>
-   ${(()=>{const T=r2(resM.reduce((a,s)=>a+s.ordEur+s.extEur,0)),Fp=r2(resM.reduce((a,s)=>a+s.ordPend+s.extPendEur,0));return resM.length&&T>0?`<p style="margin:10px 0 0;font-size:16px"><b>Este mes:</b> pagado ${eur(r2(T-Fp))} de ${eur(T)}${Fp>0.005?` · <b>falta ${eur(Fp)}</b>`:' ✓'}</p>`:''})()}
+   ${(()=>{const T=r2(resM.reduce((a,s)=>a+totM(s),0)),Fp=r2(resM.reduce((a,s)=>a+faltaM(s),0));return resM.length&&T>0?`<p style="margin:10px 0 0;font-size:16px"><b>Este mes:</b> pagado ${eur(r2(T-Fp))} de ${eur(T)}${Fp>0.005?` · <b>falta ${eur(Fp)}</b>`:' ✓'}</p>`:''})()}
    <p class="muted" style="font-size:12.5px;margin:6px 0 0">Lo que le toca cobrar a cada uno este mes y lo que ya le has pagado. Toca un nombre para ver el detalle.</p></section>
   <button class="btn" id="cnew">Añadir camarero</button>
   <section class="card" style="display:flex;flex-direction:column;gap:10px"><h2 style="margin:0">Espacio de los camareros</h2>

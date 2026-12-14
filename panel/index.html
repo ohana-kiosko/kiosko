@@ -1092,9 +1092,9 @@ function estadoMes(id,mes){const c=config(),r=resumenMes(id,mes),W=new Set(r.sem
   const ordPag=r2(P.filter(p=>p.con==='ord').reduce((a,p)=>a+(+p.eur||0),0)),otros=r2(P.filter(p=>p.con==='otro').reduce((a,p)=>a+(+p.eur||0),0));
   const enCurso=r.sems.some(s=>!s.cerrada);
   return {mes,r,tot:r.tot,ordMin,ordEur:dv.eur,nomina:dv.nomina,ordPag,ordPend:r2(Math.max(0,dv.eur-ordPag)),extMin:r.extra,extEur:r.eur,extPagMin,extPendMin,extPendEur:r2(extPendEur),otros,enCurso}}
-const totM=s=>r2(s.ordEur+s.extEur),faltaM=s=>r2(s.ordPend+s.extPendEur);
+const totM=s=>r2((s.nomina?0:s.ordEur)+s.extEur),faltaM=s=>r2((s.nomina?0:s.ordPend)+s.extPendEur);
 const okPill=t=>`<span class="pill p-ok">✓ ${t}</span>`,pendPill=t=>`<span class="pill p-warn">${t}</span>`;
-const estOrd=s=>!s.ordEur&&!s.ordMin?'<span class="muted">—</span>':s.ordPend<0.01?okPill('pagadas'):pendPill('falta '+eur(s.ordPend));
+const estOrd=s=>s.nomina?'<span class="muted">sueldo fijo, va aparte</span>':!s.ordEur&&!s.ordMin?'<span class="muted">—</span>':s.ordPend<0.01?okPill('pagadas'):pendPill('falta '+eur(s.ordPend));
 const estExt=s=>!s.extMin?'<span class="muted">sin extra</span>':s.extPendMin<1?okPill('pagadas'):pendPill('falta '+hm(s.extPendMin)+' · '+eur(s.extPendEur));
 /* Marca como pagados «min» minutos de extra: primero las semanas del mes «mes», luego las más antiguas. Devuelve lo que se marca. */
 function planExtra(id,min,mes){const X=extraPend(id),R=reparto(id),out=[];let resto=Math.round(min);
@@ -1222,11 +1222,11 @@ function vCamareros(){const c=config(),F=fichajes(),hoyL=lunesDe(ymd(Date.now())
   ${olvidos.length?`<section class="card" style="border-color:#D9A441"><h2>Sin fichar la salida</h2><div class="list">${olvidos.map(f=>`<button class="it" data-olv="${esc(f.k)}"><div class="sp"><div class="t">${esc(nombre(f.p))} · ${diaCorto(ymd(f.in))}</div><div class="s">Entró a las ${hhmm(f.in)} y no fichó la salida</div></div><span class="pill p-warn">Corregir</span></button>`).join('')}</div></section>`:''}
   <section class="card"><div class="nav"><button class="btn sm" id="mp" aria-label="Mes anterior">‹</button><b>${mesTxt(MES)}</b><button class="btn sm" id="mn" aria-label="Mes siguiente" ${MES>=mesF?'disabled':''}>›</button></div>
    <div class="list" style="margin-top:8px">${resM.map(s=>{const x=s.x,d=dentro(x.id,F),T=totM(s),Fp=faltaM(s),Pg=r2(Math.max(0,T-Fp));
-     return `<button class="it" data-cam="${esc(x.id)}"><div class="sp"><div class="t">${esc(x.nm)} ${d?`<span class="pill p-ok">dentro desde ${hhmm(d.in)}</span>`:''}</div><div class="s">${hTxt(s.tot)} trabajadas este mes · ${eur(precioH(x.id))}/h</div></div>
+     return `<button class="it" data-cam="${esc(x.id)}"><div class="sp"><div class="t">${esc(x.nm)} ${d?`<span class="pill p-ok">dentro desde ${hhmm(d.in)}</span>`:''}</div><div class="s">${s.nomina?`Sueldo fijo ${eur(s.ordEur)}/mes · `:''}${hTxt(s.tot)} trabajadas · extra a ${eur(precioH(x.id))}/h</div></div>
      <div class="n" style="text-align:right">${T<0.01?'<span class="muted">nada que pagar</span>':`<div><b>${eur(Pg)}</b> de ${eur(T)}</div>${Fp<0.01?okPill('pagado'):pendPill('falta '+eur(Fp))}`}</div></button>
      <div style="display:flex;gap:6px;justify-content:flex-end;margin:-2px 0 8px"><button class="btn sm" data-hor="${esc(x.id)}">Horario</button><button class="btn sm" data-wh="${esc(x.id)}">Ficha</button></div>`}).join('')||'<p class="muted" style="margin:0">No hay camareros. Añade uno abajo.</p>'}</div>
    ${(()=>{const T=r2(resM.reduce((a,s)=>a+totM(s),0)),Fp=r2(resM.reduce((a,s)=>a+faltaM(s),0));return resM.length&&T>0?`<p style="margin:10px 0 0;font-size:16px"><b>Este mes:</b> pagado ${eur(r2(T-Fp))} de ${eur(T)}${Fp>0.005?` · <b>falta ${eur(Fp)}</b>`:' ✓'}</p>`:''})()}
-   <p class="muted" style="font-size:12.5px;margin:6px 0 0">Lo que le toca cobrar a cada uno este mes y lo que ya le has pagado. Toca un nombre para ver el detalle.</p></section>
+   <p class="muted" style="font-size:12.5px;margin:6px 0 0">Lo que le toca cobrar a cada uno este mes aparte de su sueldo fijo (horas extra y horas sin sueldo fijo) y lo que ya le has pagado. Toca un nombre para ver el detalle.</p></section>
   <button class="btn" id="cnew">Añadir camarero</button>
   <section class="card" style="display:flex;flex-direction:column;gap:10px"><h2 style="margin:0">Espacio de los camareros</h2>
    <p class="muted" style="font-size:13px;margin:0">Lo que pongas aquí les sale en su móvil (<b>kiosko-topaz.vercel.app/panel/?camarero</b>, entran con su nombre y la clave del móvil que les pones al tocar su nombre › Cambiar). Cada uno ve solo lo suyo.</p>

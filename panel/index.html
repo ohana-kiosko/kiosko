@@ -209,7 +209,7 @@ function precioH(id,d){const x=id&&camDe(id);if(!x)return config().extra;d=d||ym
 function semana(id,lunes,F){const fin=masDias(lunes,6);return (F||fichajes()).filter(f=>f.p===id&&ymd(f.in)>=lunes&&ymd(f.in)<=fin).reduce((a,f)=>a+minDe(f),0)}
 function resumenMes(id,mes,F){F=F||fichajes();const c=camDe(id);const sems=[];let l=lunesDe(mes+'-01');
   const hoy=ymd(Date.now());while(masDias(l,6).slice(0,7)<=mes&&l<=hoy){if(masDias(l,6).slice(0,7)===mes){const z=semRes(id,l,F),m=semana(id,l,F);sems.push({lunes:l,min:m,ord:z.o,extra:z.e,cerrada:masDias(l,6)<ymd(Date.now())})}l=masDias(l,7)}
-  const extra=sems.reduce((a,s)=>a+s.extra,0),tot=sems.reduce((a,s)=>a+s.min,0);return {sems,extra,tot,eur:r2(sems.reduce((a,s)=>a+s.extra/60*precioH(id,s.lunes),0))}}
+  const extra=sems.reduce((a,s)=>a+s.extra,0),tot=sems.reduce((a,s)=>a+s.min,0);return {sems,extra,tot,eur:r2(sems.reduce((a,s)=>a+s.extra/60*preciosSem(id,s.lunes).pe,0))}}
 const dentro=(id,F)=>(F||fichajes()).filter(f=>f.p===id&&!f.out).pop();
 
 /* Versión nueva del panel (30 nov 2026: «en la app no me sale»). La app del móvil puede tener el panel abierto días: «Actualizar»
@@ -218,11 +218,51 @@ let HUELLA=null;const huellaPanel=async()=>{const t=await (await fetch(location.
 huellaPanel().then(h=>{HUELLA=h}).catch(()=>{});
 async function miraVersion(){if(!HUELLA||document.querySelector('.sheet'))return;try{const h=await huellaPanel();if(h!==HUELLA){toast('Hay una versión nueva del panel. Cargando…');setTimeout(()=>location.reload(),600)}}catch(e){}}
 async function carga(){if(cargando)return;cargando=true;error='';miraVersion();pinta();
-  try{if(esCam()){const r=await api('GET','yo');EST=r.estado;CFG=r.config||{};YO=r.yo;REGS=r.registros||[];AVISOS=r.avisos||[];CTAS=r.cuentas||[];CTAST=r.vivoT||null}
-    else{const r=await api('GET','todo');EST=r.estado;CFG=r.config||{};VIVO=r.vivo||null;REGS=r.registros||[];AVISOS=r.avisos||[];DIAS=r.dias||{};const m=r.modo||'blob';if(m!==MODO){MODO=m;relojVivo()}}}catch(e){error=e.message}
+  try{if(esCam()){const r=await api('GET','yo');EST=r.estado;ponCFG(r.config||{});CFG0=null;VIVO=r.pedVivo||null;YO=r.yo;REGS=r.registros||[];AVISOS=r.avisos||[];CTAS=r.cuentas||[];CTAST=r.vivoT||null}
+    else{const r=await api('GET','todo');EST=r.estado;recibeCfg(r.config||{});VIVO=r.vivo||null;REGS=r.registros||[];AVISOS=r.avisos||[];DIAS=r.dias||{};const m=r.modo||'blob';if(m!==MODO){MODO=m;relojVivo()}}}catch(e){error=e.message}
   cargando=false;pinta()}
-async function guardaCfg(msg){const c=config();const copia=Object.assign({},c);delete copia.sinGuardar;
-  try{const r=await api('POST','config',{config:copia});c.t=r.t;delete c.sinGuardar;if(Array.isArray(r.camareros))c.camareros=r.camareros;toast(msg||'Guardado. La tablet lo recoge en unos minutos.')}catch(e){toast('No se pudo guardar: '+e.message)}pinta()}
+/* ===== Guardado seguro (14 dic 2026) =====
+   El dueño: «los cambios de horario y horas que hice el fin de semana no quedaron guardados… muestra "Guardado" solo cuando el cambio
+   esté confirmado; si falla, muestra el motivo y conserva lo que he escrito para poder reintentar».
+   Qué fallaba: el móvil mandaba TODA la configuración. Si la app tenía una copia vieja (abierta desde antes, otro móvil, una recarga a
+   medias que cambió el objeto de la configuración mientras una ficha estaba abierta), al guardar pisaba lo guardado después, o lo
+   cambiado se quedaba en una copia que ya no se mandaba, y aun así salía «Guardado». Si fallaba la red, el aviso duraba 2 s y lo
+   escrito se perdía en la siguiente recarga.
+   Ahora: CFG0 es lo último confirmado por el servidor; al guardar se mandan solo las diferencias (a:'configCambios') y el servidor
+   las mezcla con lo último guardado. La configuración se cambia siempre sobre el mismo objeto (ponCFG), así que las fichas abiertas
+   no se quedan con una copia vieja. Si falla, lo pendiente se queda en el móvil (localStorage 'ohp-pend'), sale un aviso fijo con el
+   motivo y «Reintentar», y una recarga no lo borra: se vuelve a poner encima de lo que llega del servidor. */
+let CFG0=null,ERRG='',colaG=Promise.resolve(),guardandoN=0;
+const NOENV=['t','sinGuardar','pedAjuste','provProd','pedPedido','pedLlego'];
+const copiaJ=o=>JSON.parse(JSON.stringify(o==null?{}:o));
+const esObj=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
+const conIds=v=>Array.isArray(v)&&v.every(x=>x&&typeof x==='object'&&typeof x.id==='string'&&x.id);
+function ponCFG(n){if(!CFG)CFG={};Object.keys(CFG).forEach(k=>delete CFG[k]);Object.assign(CFG,n);return CFG}
+function difCfg(a,b){a=a||{};b=b||{};const P={set:{},del:[],obj:{},ids:{}};let n=0;
+  new Set([...Object.keys(a),...Object.keys(b)]).forEach(k=>{if(NOENV.includes(k))return;const va=a[k],vb=b[k];if(JSON.stringify(va)===JSON.stringify(vb))return;n++;
+    if(va===undefined){P.del.push(k);return}
+    if(esObj(va)&&esObj(vb)){const m={};new Set([...Object.keys(va),...Object.keys(vb)]).forEach(s=>{if(JSON.stringify(va[s])!==JSON.stringify(vb[s]))m[s]=va[s]===undefined?null:va[s]});P.obj[k]=m;return}
+    if(conIds(va)&&conIds(vb)){const m={},ia=new Map(va.map(x=>[x.id,x])),ib=new Map(vb.map(x=>[x.id,x]));
+      ia.forEach((x,id)=>{if(JSON.stringify(x)!==JSON.stringify(ib.get(id)))m[id]=x});ib.forEach((x,id)=>{if(!ia.has(id))m[id]=null});P.ids[k]=m;return}
+    P.set[k]=va});
+  return n?P:null}
+function aplicaP(c,P){if(!P)return c;Object.entries(P.set||{}).forEach(([k,v])=>c[k]=copiaJ(v));(P.del||[]).forEach(k=>delete c[k]);
+  Object.entries(P.obj||{}).forEach(([k,m])=>{if(!esObj(c[k]))c[k]={};Object.entries(m).forEach(([s,v])=>{if(v===null)delete c[k][s];else c[k][s]=copiaJ(v)})});
+  Object.entries(P.ids||{}).forEach(([k,m])=>{const L=Array.isArray(c[k])?c[k]:[];Object.entries(m).forEach(([id,v])=>{const i=L.findIndex(x=>x&&x.id===id);if(v===null){if(i>=0)L.splice(i,1)}else if(i>=0)L[i]=copiaJ(v);else L.push(copiaJ(v))});c[k]=L});return c}
+const pendGuardado=()=>{try{return JSON.parse(localStorage.getItem('ohp-pend')||'null')}catch(e){return null}};
+const ponPend=P=>{try{if(P)localStorage.setItem('ohp-pend',JSON.stringify(P));else localStorage.removeItem('ohp-pend')}catch(e){}};
+/* Llega la configuración del servidor: lo que el móvil tenía cambiado y sin confirmar se vuelve a poner encima. */
+function recibeCfg(S){const desdeMovil=!CFG0,P=CFG0?difCfg(CFG||{},CFG0):pendGuardado();CFG0=copiaJ(S);ponCFG(aplicaP(copiaJ(S),P));const R=difCfg(CFG,CFG0);ponPend(R);if(!R)ERRG='';
+  else if(desdeMovil&&!guardandoN)setTimeout(()=>guardaCfg('Guardado lo que se quedó sin guardar.'),300)}
+function guardaCfg(msg){guardandoN++;const p=colaG.then(()=>guardaUno(msg)).finally(()=>{guardandoN--});colaG=p.catch(()=>{});return p}
+async function guardaUno(msg){const c=config(),P=difCfg(c,CFG0||{});if(!P){ERRG='';ponPend(null);if(msg)toast(msg);pinta();return true}
+  ponPend(P);try{const r=await api('POST','configCambios',Object.assign({base:CFG0&&CFG0.t,disp:/Android/i.test(navigator.userAgent)?'Android':/iPhone|iPad/i.test(navigator.userAgent)?'iPhone':'otro'},P));
+    if(!r||!r.config)throw new Error('El servidor no ha confirmado el guardado');recibeCfg(r.config);ERRG='';toast(msg||'Guardado.');pinta();return true}
+  catch(e){ERRG=e.message||'sin conexión';pinta();return false}}
+/* Aviso fijo arriba mientras haya algo sin guardar. */
+function avisoGuardado(){const P=CFG0&&difCfg(CFG||{},CFG0);if(!P||!ERRG)return '';
+  return `<div class="err" role="alert" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:200px"><b>No se ha guardado.</b> ${esc(ERRG)}. Lo que has cambiado sigue en este móvil.</div><button class="btn sm pri" data-reint>Reintentar</button></div>`}
+function activaAvisoG(){$$('[data-reint]').forEach(b=>b.onclick=()=>{b.disabled=true;b.textContent='Guardando…';guardaCfg()})}
 
 /* ---------- Pantallas ---------- */
 const ICO={directo:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>',
@@ -251,11 +291,11 @@ function pinta(){DDC=null;
     $('#rf').onclick=carga;$('#salir').onclick=()=>{TOK=null;lsP(TK,null);YO=null;EST=null;CFG=null;REGS=[];LOGM='cam';pinta()};if(YO)aYo();return}
   const ult=Math.max((VIVO&&(VIVO.recibido||VIVO.t))||0,(EST&&(EST.recibido||EST.t))||0);const sub=ult?'La tablet mandó datos '+hace(ult):(cargando?'Cargando…':'La tablet aún no ha mandado datos');
   app.innerHTML=`<header class="top"><h1>Kiosko · ${NOMBRES[TAB]}<small>${esc(sub)}</small></h1><button class="ib" id="rf" aria-label="Actualizar">${cargando?'…':'Actualizar'}</button></header>
-  <main id="m">${error?`<div class="err">${esc(error)}</div>`:''}${!EST&&!cargando?`<div class="note">La tablet todavía no está conectada con este panel. En la tablet: menú «Equipo y sueldos» › «Conectar con el panel del móvil» y escribe la misma clave del TPV.</div>`:''}${VISTAS[TAB][0]()}</main>
+  <main id="m">${avisoGuardado()}${error?`<div class="err">${esc(error)}</div>`:''}${!EST&&!cargando?`<div class="note">La tablet todavía no está conectada con este panel. En la tablet: menú «Equipo y sueldos» › «Conectar con el panel del móvil» y escribe la misma clave del TPV.</div>`:''}${VISTAS[TAB][0]()}</main>
   <nav class="tabs" aria-label="Secciones">${Object.entries(NOMBRES).map(([k,t])=>`<button data-tab="${k}" ${TAB===k?'aria-current="page"':''}>${ICO[k]}<span>${t}</span></button>`).join('')}</nav>`;
   $('#rf').onclick=carga;
   $$('[data-tab]').forEach(b=>b.onclick=()=>{TAB=b.dataset.tab;lsP('ohp-tab',TAB);pinta();scrollTo(0,0);if(['directo','pedidos'].includes(TAB))leeVivo()});
-  VISTAS[TAB][1]();
+  VISTAS[TAB][1]();activaAvisoG();
 }
 
 /* ---------- Mi espacio (camarero) ---------- */
@@ -266,7 +306,7 @@ function pinta(){DDC=null;
    importe que tiene la tablet (a:'enlaceCuenta'); el mensaje sale del WhatsApp de quien lo manda. Cuando el cliente paga, la tablet
    lo apunta en Caja como pago online y la cuenta queda cobrada. */
 function vCuentasCobrar(L,t,dir){const M=(L||[]).filter(x=>x&&x.p>0);
-  return `<section class="card"><h2>Cuentas por cobrar (${M.length})</h2>${t?`<p class="muted" style="font-size:12.5px;margin:2px 0 8px">Datos de la tablet ${haceS(t)}.</p>`:''}
+  return `<section class="card" id="ctas"><h2>Cuentas por cobrar (${M.length})</h2>${t?`<p class="muted" style="font-size:12.5px;margin:2px 0 8px">Datos de la tablet ${haceS(t)}.</p>`:''}
    ${M.length?`<div class="list">${M.map(x=>`<div class="it" style="cursor:default;flex-wrap:wrap;gap:8px"><div class="sp"><div class="t">${esc(x.n)}${x.cli?` <span class="pill p-mute">★ ${esc(x.cli)}</span>`:''}${x.enl?' <span class="pill p-ok">enlace activo</span>':''}</div>
      <div class="s">${x.u} ${x.u===1?'cosa':'cosas'} · total ${eur(x.t)}${x.o?' · abierta '+(ymd(x.o)===ymd(Date.now())?'a las '+hhmm(x.o):diaCorto(ymd(x.o))):''}${x.d?' · '+esc(x.d):''}</div></div>
      <div class="n" style="display:flex;align-items:center;gap:8px"><b style="font-size:17px">${eur(x.p)}</b>${x.id&&x.p>=0.5?`<button class="btn sm pri" data-cob="${esc(x.id)}" style="background:#25D366;border-color:#25D366;color:#fff">Enviar enlace</button>`:''}</div></div>`).join('')}</div>`
@@ -299,10 +339,11 @@ function vYo(){const id=YO.id,F=fichajes(),hoy=ymd(Date.now()),hoyL=lunesDe(hoy)
   const rm=resumenMes(id,MESY,F),rE=REGS.filter(r=>r.tipo==='extra'&&r.f.slice(0,7)===MESY).sort((a,b)=>a.f<b.f?-1:1);
   const sumE=st=>rE.filter(r=>r.st===st).reduce((a,r)=>a+minHM(r.d,r.h),0);
   const regLi=r=>`<div class="it" style="cursor:default"><div class="sp"><div class="t">${regTxt(r)}</div>${r.nota||r.dir?`<div class="s">${r.dir?'Puesta por Dirección':''}${r.nota&&r.dir?' · ':''}${esc(r.nota||'')}</div>`:''}</div><span class="pill ${r.dir?'p-ok':ST_REG[r.st][0]}">${r.dir?'De Dirección':ST_REG[r.st][1]}</span>${r.st==='pend'?`<button class="btn sm" data-rb="${esc(r.id)}" aria-label="Quitar">Quitar</button>`:''}</div>`;
-  return `${vCuentasCobrar(CTAS,CTAST)}${vAvisos(AVISOS,false)}<section class="card"><h2>Horario previsto</h2>
+  /* 14 dic 2026 (dueño): «deja tres accesos claros: Apuntar horas, Ver mi horario y Pedidos». */
+  const P1=`<section class="card"><h2>Mi horario · turnos que te pone Dirección</h2>
     <p class="muted" style="font-size:13px;margin:4px 0 6px">Lo que te ha puesto Dirección. Esta semana: <b>${hTxt(semH.reduce((a,h)=>a+minHM(h.d,h.h),0))}</b> previstas.</p>
-    <div class="list">${prox.map(h=>`<div class="it" style="cursor:default"><div class="sp"><div class="t">${diaTxt(h.f)}</div>${h.nota?`<div class="s">${esc(h.nota)}</div>`:''}</div><div class="n"><b>${h.d}–${h.h}</b><div class="s" style="text-align:right">${hTxt(minHM(h.d,h.h))}</div></div></div>`).join('')||'<p class="muted" style="margin:0">Todavía no tienes turnos previstos.</p>'}</div></section>
-  <section class="card"><h2>Horas trabajadas</h2><div class="nav" style="margin-top:6px"><button class="btn sm" id="ysp" aria-label="Semana anterior">‹</button><b>Semana ${semTxt(SEMY)}</b><button class="btn sm" id="ysn" aria-label="Semana siguiente" ${SEMY>=hoyL?'disabled':''}>›</button></div>
+    <div class="list">${prox.map(h=>`<div class="it" style="cursor:default"><div class="sp"><div class="t">${diaTxt(h.f)}</div>${h.nota?`<div class="s">${esc(h.nota)}</div>`:''}</div><div class="n"><b>${h.d}–${h.h}</b><div class="s" style="text-align:right">${hTxt(minHM(h.d,h.h))}</div></div></div>`).join('')||'<p class="muted" style="margin:0">Todavía no tienes turnos previstos.</p>'}</div></section>`;
+  const P2=`<section class="card"><h2>Horas trabajadas · lo que has fichado y apuntado</h2><div class="nav" style="margin-top:6px"><button class="btn sm" id="ysp" aria-label="Semana anterior">‹</button><b>Semana ${semTxt(SEMY)}</b><button class="btn sm" id="ysn" aria-label="Semana siguiente" ${SEMY>=hoyL?'disabled':''}>›</button></div>
     <div class="kpis" style="margin-top:10px"><div class="kpi"><div class="l">Fichadas en la tablet</div><div class="v">${hTxt(mS)}</div></div><div class="kpi"><div class="l">Tu horario esa semana</div><div class="v">${hTxt(oS)}</div></div></div>
     <div class="list" style="margin-top:6px">${fs.map(f=>`<div class="it" style="cursor:default"><div class="sp"><div class="t">${diaCorto(ymd(f.in))}</div><div class="s">${hhmm(f.in)} – ${f.out?hhmm(f.out):'sin salida'}${f.corr?' · corregido por Dirección':''}</div></div><div class="n">${f.out?hTxt(minDe(f)):'<span class="pill p-ok">dentro</span>'}</div></div>`).join('')||'<p class="muted" style="margin:6px 0 0">Sin fichajes esta semana.</p>'}</div>
     <h3 style="font-size:15px;margin:14px 0 2px">Horario trabajado que has apuntado</h3>
@@ -312,17 +353,21 @@ function vYo(){const id=YO.id,F=fichajes(),hoy=ymd(Date.now()),hoyL=lunesDe(hoy)
     <table style="margin-top:10px"><thead><tr><th>Semana</th><th class="r">Trabajadas</th><th class="r">Ordinarias</th><th class="r">Extra</th></tr></thead><tbody>${rm.sems.map(x=>`<tr><td>${semTxt(x.lunes)}${x.cerrada?'':' <span class="pill p-mute">en curso</span>'}</td><td class="r">${hTxt(x.min)}</td><td class="r">${hTxt(x.ord)}</td><td class="r">${x.extra?'<b>'+hTxt(x.extra)+'</b>':'—'}</td></tr>`).join('')||'<tr><td colspan="4" class="muted">—</td></tr>'}</tbody></table>
     <h3 style="font-size:15px;margin:14px 0 2px">Horas extra que has apuntado</h3>
     <div class="list">${rE.map(regLi).join('')||'<p class="muted" style="margin:4px 0 0;font-size:13px">Ninguna este mes.</p>'}</div>
-    ${sumE('ok')?`<p class="muted" style="font-size:13px;margin:8px 0 0">Revisadas por Dirección: <b>${hTxt(sumE('ok'))}</b>${sumE('pend')?' · sin revisar: '+hTxt(sumE('pend')):''}.</p>`:''}</section>
-  <section class="card" id="yap" style="display:flex;flex-direction:column;gap:10px"><h2 style="margin:0">Apuntar horas</h2>
+    ${sumE('ok')?`<p class="muted" style="font-size:13px;margin:8px 0 0">Revisadas por Dirección: <b>${hTxt(sumE('ok'))}</b>${sumE('pend')?' · sin revisar: '+hTxt(sumE('pend')):''}.</p>`:''}</section>`;
+  const P3=`<section class="card" id="yap" style="display:flex;flex-direction:column;gap:10px"><h2 style="margin:0">Apuntar horas trabajadas</h2><p class="muted" style="font-size:13px;margin:0">El horario que has trabajado de verdad: día, entrada y salida.</p>
     <div class="seg" style="display:flex;gap:6px"><button class="btn sm ${YTIPO==='trabajo'?'pri':''}" data-yt="trabajo" style="flex:1">Horario trabajado</button><button class="btn sm ${YTIPO==='extra'?'pri':''}" data-yt="extra" style="flex:1">Horas extra</button></div>
     <label class="f">Día<input class="inp" id="yf" type="date" value="${hoy}" max="${masDias(hoy,1)}"></label>
     <div class="row"><label class="f">Desde<input class="inp" id="yd" type="time" required></label><label class="f">Hasta<input class="inp" id="yh" type="time" required></label></div>
     <label class="f">Nota (opcional)<input class="inp" id="yn" maxlength="300" placeholder="${YTIPO==='extra'?'Ej.: me quedé a recoger la terraza':'Ej.: se me olvidó fichar la entrada'}"></label>
     <button class="btn pri" id="yok">Apuntar</button><div id="ym" role="status"></div>
-    <p class="muted" style="font-size:12.5px;margin:0">Dirección lo revisa. Mientras no lo revise, lo puedes quitar.</p></section>`}
-let YTIPO='trabajo';
-function aYo(){activaAvisos();activaCobrar(CTAS);
-  $('#ysp').onclick=()=>{SEMY=masDias(SEMY,-7);pinta()};$('#ysn').onclick=()=>{SEMY=masDias(SEMY,7);pinta()};
+    <p class="muted" style="font-size:12.5px;margin:0">Dirección lo revisa. Mientras no lo revise, lo puedes quitar.</p></section>`;
+  const B=[['horas','Apuntar horas'],['horario','Ver mi horario'],['pedidos','Pedidos']];
+  return `${vCuentasCobrar(CTAS,CTAST)}${vAvisos(AVISOS,false)}<nav class="ysec" aria-label="Mi espacio" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 12px">${B.map(([k,t])=>`<button class="btn ${YSEC===k?'pri':''}" data-ysec="${k}" aria-current="${YSEC===k?'page':'false'}" style="padding:14px 6px;font-size:15px;font-weight:700">${t}</button>`).join('')}</nav>
+   ${YSEC==='horario'?P1:YSEC==='pedidos'?vPedidos():P3+P2}`}
+let YTIPO='trabajo',YSEC=lsG('ohp-ysec')||'horas';
+function aYo(){activaAvisos();activaCobrar(CTAS);$$('[data-ysec]').forEach(b=>b.onclick=()=>{YSEC=b.dataset.ysec;lsP('ohp-ysec',YSEC);pinta();scrollTo(0,0)});
+  if(YSEC==='pedidos'){aPedidos();return}if(YSEC==='horario')return;
+  const q1=(s,f)=>{const x=$(s);if(x)x.onclick=f};q1('#ysp',()=>{SEMY=masDias(SEMY,-7);pinta()});$('#ysn').onclick=()=>{SEMY=masDias(SEMY,7);pinta()};
   $('#ymp').onclick=()=>{MESY=mesMas(MESY,-1);pinta()};$('#ymn').onclick=()=>{MESY=mesMas(MESY,1);pinta()};
   $$('[data-yt]').forEach(b=>b.onclick=()=>{YTIPO=b.dataset.yt;pinta();$('#yap').scrollIntoView({block:'start'})});
   $$('[data-rb]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('POST','borraRegistro',{rid:b.dataset.rb});REGS=REGS.filter(r=>r.id!==b.dataset.rb);toast('Quitado.');pinta()}catch(e){toast(e.message);b.disabled=false}});
@@ -633,7 +678,7 @@ function proximos(n){const hoy=ymd(Date.now()),U=umbrales(),c=config(),out=[],us
    guarda en el calendario (DIAS[hoy].cam = camareros que hacían falta), que es lo que usa la previsión del año que viene. */
 function trabajaronHoy(ahora){const h=ymd(Date.now());let n=0;try{n=new Set(fichajes().filter(f=>ymd(f.in)===h).map(f=>f.p)).size}catch(e){}return Math.max(n,ahora||0)}
 function preguntaHoy(ahora){const h=ymd(Date.now()),x=DIAS[h]||{},n=trabajaronHoy(ahora);
-  if(x.cam!=null)return `<section class="card"><div class="row" style="align-items:center"><div class="sp"><div class="muted" style="font-size:13px">Camareros que hacían falta hoy</div><b style="font-size:18px">${x.cam} ${+x.cam===1?'camarero':'camareros'}</b> <span class="muted" style="font-size:13px">(trabajaron ${n})</span></div><button class="btn sm" data-preg="cambia">Cambiar</button><button class="btn sm" data-ircal>Calendario</button></div></section>`;
+  if(x.cam!=null)return `<section class="card"><div class="row" style="align-items:center"><div class="sp"><div class="muted" style="font-size:13px">Camareros que hacían falta hoy</div><b style="font-size:18px">${x.cam} ${+x.cam===1?'camarero':'camareros'}</b> <span class="muted" style="font-size:13px">(trabajaron ${n})</span></div><button class="btn sm" data-preg="cambia">Cambiar</button></div></section>`;
   const op=[...new Set([1,2,3,4,5,n].filter(k=>k>0))].sort((a,b)=>a-b);
   return `<section class="card"><h2 style="margin:0 0 4px">¿Cuántos camareros hacían falta hoy?</h2><p class="muted" style="margin:0 0 10px;font-size:13px">Han trabajado ${n}. Si sobró o faltó alguno, toca el número que habría hecho falta.</p>
    <div style="display:flex;gap:8px;flex-wrap:wrap">${op.map(k=>`<button class="btn ${k===n?'pri':''}" data-preg="${k}" style="min-width:52px;font-size:18px;font-weight:700">${k}</button>`).join('')}</div>
@@ -702,7 +747,7 @@ function vCajas(){
      :`<section class="card"><div class="row"><h2 style="margin:0">Caja cerrada</h2><span class="sp"></span><span class="pill p-mute">${vk.deja!=null?'deja '+eur(vk.deja)+' de cambio':'—'}</span></div></section>`}
   else if(k&&k.abierta)ahora=`<section class="card"><div class="row"><h2 style="margin:0">Caja abierta</h2><span class="sp"></span><span class="pill p-ok">desde las ${hhmm(k.desde)}</span></div>
     <p class="muted" style="margin:6px 0 10px">La abrió ${esc(k.por||'—')} con ${eur(k.fondo)} de cambio. Datos de ${hace(EST.t)}.</p>
-    <div class="kpis"><div class="kpi big"><div class="l">Cobrado</div><div class="v">${eur(k.total)}</div></div><div class="kpi"><div class="l">Efectivo</div><div class="v">${eur(k.ef)}</div></div><div class="kpi"><div class="l">Tarjeta</div><div class="v">${eur(k.tj)}</div></div>${k.retirado?`<div class="kpi"><div class="l">Retirado ya</div><div class="v">${eur(k.retirado)}</div></div>`:''}${k.pendiente?`<div class="kpi"><div class="l">Cuentas sin cobrar</div><div class="v">${eur(k.pendiente)}</div></div>`:''}</div></section>`;
+    <div class="kpis"><div class="kpi big"><div class="l">Cobrado</div><div class="v">${eur(k.total)}</div></div><div class="kpi"><div class="l">Efectivo</div><div class="v">${eur(k.ef)}</div></div><div class="kpi"><div class="l">Tarjeta</div><div class="v">${eur(k.tj)}</div></div>${k.retirado?`<div class="kpi"><div class="l">Efectivo retirado</div><div class="v">${eur(k.retirado)}</div></div>`:''}${k.pendiente?`<div class="kpi"><div class="l">Cuentas sin cobrar</div><div class="v">${eur(k.pendiente)}</div></div>`:''}</div></section>`;
   else if(EST)ahora=`<section class="card"><div class="row"><h2 style="margin:0">Caja cerrada</h2><span class="sp"></span><span class="pill p-mute">${k&&k.deja!=null?'deja '+eur(k.deja)+' de cambio':'—'}</span></div></section>`;
   const L=cierres().filter(c=>diaC(c).slice(0,7)===MES).sort((a,b)=>(b.desde||b.hasta)-(a.desde||a.hasta));
   const S=(f)=>r2(L.reduce((a,c)=>a+(+f(c)||0),0));
@@ -710,10 +755,10 @@ function vCajas(){
   let dia='',lista='';
   L.forEach(c=>{const d=diaC(c);if(d!==dia){dia=d;lista+=`<div class="day">${diaTxt(d)}</div>`}
     const i=cierres().indexOf(c);
-    lista+=`<button class="it" data-ci="${i}"><div class="sp"><div class="t">${hhmm(c.desde||c.hasta)}–${cierreTxt(c)} · ${esc(c.cerro||'')}</div><div class="s">Sobre ${c.retirado==null&&!c.retDurante?'—':eur((+c.retirado||0)+(+c.retDurante||0))} · Datáfono ${c.datafono==null?'—':eur(c.datafono)}</div></div>
+    lista+=`<button class="it" data-ci="${i}"><div class="sp"><div class="t">${hhmm(c.desde||c.hasta)}–${cierreTxt(c)} · ${esc(c.cerro||'')}</div><div class="s">Efectivo retirado ${c.retirado==null&&!c.retDurante?'—':eur((+c.retirado||0)+(+c.retDurante||0))} · Datáfono ${c.datafono==null?'—':eur(c.datafono)}</div></div>
       <div><div class="n">${eur(c.ventas)}</div><div style="text-align:right">${Math.abs(c.desc||0)<.005?'<span class="pill p-ok">Cuadra</span>':`<span class="pill ${c.desc>0?'p-warn':'p-bad'}">${c.desc>0?'+':''}${eur(c.desc)}</span>`}</div></div></button>`});
   return ahora+`<section class="card"><div class="nav"><button class="btn sm" id="mp" aria-label="Mes anterior">‹</button><b>${mesTxt(MES)}</b><button class="btn sm" id="mn" aria-label="Mes siguiente" ${MES>=ymd(Date.now()).slice(0,7)?'disabled':''}>›</button></div>
-    <div class="kpis" style="margin-top:12px"><div class="kpi big"><div class="l">Ventas</div><div class="v">${eur(tot.v)}</div></div><div class="kpi"><div class="l">En sobres</div><div class="v">${eur(tot.sob)}</div></div><div class="kpi"><div class="l">Datáfono</div><div class="v">${eur(tot.dat)}</div></div><div class="kpi"><div class="l">Efectivo cobrado</div><div class="v">${eur(tot.ef)}</div></div><div class="kpi"><div class="l">Tarjeta cobrada</div><div class="v">${eur(tot.tj)}</div></div><div class="kpi"><div class="l">Descuadre</div><div class="v">${Math.abs(tot.des)<.005?'0,00 €':eur(tot.des)}</div></div></div></section>
+    <div class="kpis" style="margin-top:12px"><div class="kpi big"><div class="l">Ventas</div><div class="v">${eur(tot.v)}</div></div><div class="kpi"><div class="l">Efectivo retirado</div><div class="v">${eur(tot.sob)}</div></div><div class="kpi"><div class="l">Datáfono</div><div class="v">${eur(tot.dat)}</div></div><div class="kpi"><div class="l">Efectivo cobrado</div><div class="v">${eur(tot.ef)}</div></div><div class="kpi"><div class="l">Tarjeta cobrada</div><div class="v">${eur(tot.tj)}</div></div><div class="kpi"><div class="l">Descuadre</div><div class="v">${Math.abs(tot.des)<.005?'0,00 €':eur(tot.des)}</div></div></div></section>
   ${grafMes(L)}${vPersonal()}<section class="card"><h2>Cierres de caja (${L.length})</h2><div class="list">${lista||'<p class="muted" style="margin:0">No hay cierres este mes.</p>'}</div></section>`}
 function aCajas(){activaGraf();$$('[data-pper]').forEach(b=>b.onclick=()=>{PPER=b.dataset.pper;lsP('ohp-pper',PPER);pinta()});$('#mp').onclick=()=>{MES=mesMas(MES,-1);pinta()};$('#mn').onclick=()=>{MES=mesMas(MES,1);pinta()};
   $$('[data-ci]').forEach(b=>b.onclick=()=>verCierre(cierres()[+b.dataset.ci]))}
@@ -724,7 +769,7 @@ function verCierre(c){if(!c)return;const b=c.billetes||{};const bil=DEN.map(([l,
   hoja(`<div class="row"><h3>Caja del ${diaCorto(diaC(c))}</h3><button class="btn sm" data-x>Cerrar</button></div>
   <section class="card"><dl class="kv"><dt>Abrió</dt><dd>${esc(c.abrio||'—')} ${c.desde?hhmm(c.desde):''}</dd><dt>Cerró</dt><dd>${esc(c.cerro||'—')} ${cierreTxt(c)}</dd><dt>Cobros</dt><dd>${c.cobros||0}</dd></dl></section>
   <section class="card"><dl class="kv"><dt>Ventas</dt><dd>${eur(c.ventas)}</dd><dt>Efectivo cobrado</dt><dd>${eur(c.ef)}</dd><dt>Tarjeta cobrada</dt><dd>${eur(c.tj)}</dd>${c.ot?`<dt>Otros</dt><dd>${eur(c.ot)}</dd>`:''}<dt>Datáfono (banco)</dt><dd>${c.datafono==null?'—':eur(c.datafono)}</dd></dl></section>
-  <section class="card"><dl class="kv"><dt>Cambio al abrir</dt><dd>${eur(c.fondo)}</dd>${c.retDurante?`<dt>Retirado durante el servicio</dt><dd>${eur(c.retDurante)}</dd>`:''}<dt>Tendría que haber</dt><dd>${eur((+c.fondo||0)+(+c.ef||0)-(+c.retDurante||0))}</dd><dt>Contado</dt><dd>${c.contado==null?'—':eur(c.contado)}</dd><dt>Descuadre</dt><dd>${Math.abs(c.desc||0)<.005?'Cuadra':eur(c.desc)}</dd><dt>Cambio que dejó</dt><dd>${eur(c.deja)}</dd><dt>Al sobre al cerrar</dt><dd class="big">${c.retirado==null?'—':eur(c.retirado)}</dd>${c.retDurante?`<dt>Total retirado</dt><dd class="big">${eur((+c.retirado||0)+(+c.retDurante||0))}</dd>`:''}</dl></section>
+  <section class="card"><dl class="kv"><dt>Cambio al abrir</dt><dd>${eur(c.fondo)}</dd>${c.retDurante?`<dt>Retirado durante el servicio</dt><dd>${eur(c.retDurante)}</dd>`:''}<dt>Tendría que haber</dt><dd>${eur((+c.fondo||0)+(+c.ef||0)-(+c.retDurante||0))}</dd><dt>Contado</dt><dd>${c.contado==null?'—':eur(c.contado)}</dd><dt>Descuadre</dt><dd>${Math.abs(c.desc||0)<.005?'Cuadra':eur(c.desc)}</dd><dt>Cambio que dejó</dt><dd>${eur(c.deja)}</dd><dt>Efectivo retirado al cerrar</dt><dd class="big">${c.retirado==null?'—':eur(c.retirado)}</dd>${c.retDurante?`<dt>Efectivo retirado en total</dt><dd class="big">${eur((+c.retirado||0)+(+c.retDurante||0))}</dd>`:''}</dl></section>
   ${(c.retiradas||[]).length?`<section class="card"><h2>Retiradas durante el servicio</h2><table><tbody>${c.retiradas.map(y=>`<tr><td>${hhmm(y.t)}</td><td>${esc(y.who)}</td><td>${esc(y.nota||'')}</td><td class="r"><b>${eur(y.amt)}</b></td></tr>`).join('')}</tbody></table></section>`:''}
   ${(()=>{/* Anotaciones de la caja (30 nov 2026): al abrir, durante el turno, al cerrar (c.nota) y añadidas después. */
     const MT={abrir:'Al abrir',turno:'Durante el turno',cierre:'Al cerrar',despues:'Añadida después'},o={abrir:0,turno:1,cierre:2,despues:3};
@@ -786,10 +831,20 @@ function vDirecto(){
   // Mismo día de la semana, últimas 4 semanas
   const dS=new Date().getDay(),porDia={};cierres().forEach(c=>{const d=diaC(c);if(d<ymd(Date.now())&&Date.now()-c.hasta<29*864e5&&new Date(d+'T12:00:00').getDay()===dS)porDia[d]=(porDia[d]||0)+(+c.ventas||0)});
   const dd=Object.values(porDia),media=dd.length?r2(dd.reduce((a,b)=>a+b,0)/dd.length):null;
-  h+=`<section class="card"><div class="kpis"><div class="kpi big"><div class="l">Vendido hoy</div><div class="v">${eur(tot)}</div></div><div class="kpi"><div class="l">Cobros</div><div class="v">${n}</div></div><div class="kpi"><div class="l">Ticket medio</div><div class="v">${eur(med)}</div></div>
-   <div class="kpi"><div class="l">En el cajón ahora</div><div class="v">${eur(cajon)}</div></div>${ret?`<div class="kpi"><div class="l">Retirado hoy</div><div class="v">${eur(ret)}</div></div>`:''}<div class="kpi"><div class="l">Por cobrar en mesas</div><div class="v">${eur(pend)}</div></div></div>
+  /* Total del día (dueño, 14 dic 2026): lo cobrado hoy + lo que falta por cobrar de las cuentas de hoy. Una cuenta pagada a medias
+     cuenta una vez: lo pagado está en los cobros y lo que falta en la cuenta. Las retiradas no restan del total: solo cambian lo que
+     queda en el cajón, y se enseñan aparte. Las cuentas abiertas antes de abrir esta caja salen aparte («de días anteriores»). */
+  const CU=(v.cuentas||[]).filter(x=>x&&x.p>0),deHoy=x=>!x.o||!k.desde||x.o>=k.desde-60e3,pendHoy=r2(CU.filter(deHoy).reduce((a,x)=>a+x.p,0)),pendAnt=r2(CU.filter(x=>!deHoy(x)).reduce((a,x)=>a+x.p,0));
+  const OT={};C.filter(c=>tipoPago(c.how)==='ot').forEach(c=>{const nm=String(c.how||'Otros').replace(/\s*\(.*$/,'')||'Otros';OT[nm]=r2((OT[nm]||0)+c.amt)});
+  h=`<section class="card"><div class="l muted" style="font-size:14px;font-weight:600">Total del día</div><div style="font-size:40px;font-weight:800;line-height:1.1;margin:2px 0 10px">${eur(r2(tot+pendHoy))}</div>
+   <dl class="kv"><dt><b>Cobrado hoy</b></dt><dd><b>${eur(tot)}</b></dd><dt style="padding-left:12px"><i class="sw" style="background:${C_EF}"></i>Efectivo</dt><dd>${eur(ef)}</dd><dt style="padding-left:12px"><i class="sw" style="background:${C_TJ}"></i>Tarjeta</dt><dd>${eur(tj)}</dd>
+    ${Object.entries(OT).map(([nm,v2])=>`<dt style="padding-left:12px"><i class="sw" style="background:${C_OT}"></i>${esc(nm)}</dt><dd>${eur(v2)}</dd>`).join('')}
+    <dt><b>Pendiente de cobrar</b></dt><dd><b>${eur(pendHoy)}</b>${CU.length?` <a href="#ctas" data-vercu style="font-size:13px;color:var(--acc,#C2560F);font-weight:600">ver ${CU.length===1?'la cuenta':'las '+CU.length+' cuentas'}</a>`:''}</dd>
+    ${pendAnt?`<dt style="padding-left:12px">De días anteriores (no suma)</dt><dd>${eur(pendAnt)}</dd>`:''}
+    <dt><b>Efectivo retirado hoy</b></dt><dd><b>${eur(ret)}</b></dd><dt>En el cajón ahora</dt><dd>${eur(cajon)}</dd></dl>
+   <p class="muted" style="margin:8px 0 0;font-size:12.5px">${n} ${n===1?'cobro':'cobros'} · ticket medio ${eur(med)}. «En el cajón ahora» = cambio al abrir + efectivo cobrado − efectivo retirado.</p>
    ${media!=null?`<p class="muted" style="margin:10px 0 0;font-size:13px">Los ${new Date().toLocaleDateString('es-ES',{weekday:'long'})} de las últimas semanas vendiste de media <b style="color:var(--ink)">${eur(media)}</b> en todo el día.</p>`:''}
-   <p class="muted" style="margin:6px 0 0;font-size:12.5px">«En el cajón ahora» = cambio al abrir + efectivo cobrado − retiradas. Es lo que debería haber; no lo cuenta nadie.</p></section>`;
+   </section>`+h;
   // Por horas
   if(n){const h0=new Date(Math.min(k.desde||Infinity,...C.map(c=>c.t)));h0.setMinutes(0,0,0);const fin=Date.now();const cols=[];
     for(let t=h0.getTime();t<=fin&&cols.length<24;t+=3600e3){const L=C.filter(c=>c.t>=t&&c.t<t+3600e3);const s=re=>r2(L.filter(c=>tipoPago(c.how)===re).reduce((a,c)=>a+c.amt,0));const e=s('ef'),j=s('tj'),o=s('ot');const H=new Date(t).getHours();
@@ -811,12 +866,12 @@ function vDirecto(){
   h+=preguntaHoy(D.length);
   if((v.retiradas||[]).length)h+=`<section class="card"><h2>Retiradas de efectivo hoy</h2><table><tbody>${v.retiradas.map(y=>`<tr><td>${hhmm(y.t)}</td><td>${esc(y.who)}${y.nota?`<div class="muted" style="font-size:12.5px">${esc(y.nota)}</div>`:''}</td><td class="r"><b>${eur(y.amt)}</b></td></tr>`).join('')}<tr><td></td><td><b>Total</b></td><td class="r"><b>${eur(ret)}</b></td></tr></tbody></table></section>`;
   return h+vValResumen()+vPedResumen()}
-function vValResumen(){const n=EST?pendientes().length:0;return n?`<section class="card"><div class="row"><h2 style="margin:0">${n} ${n===1?'hora':'horas'} de fichaje por validar</h2><span class="sp"></span><button class="btn sm pri" data-tab="camareros">Ver</button></div></section>`:''}
+function vValResumen(){const n=EST?pendientes().length:0;return n?`<section class="card"><div class="row"><h2 style="margin:0">${n} ${n===1?'hora':'horas'} de fichaje por validar</h2></div><p class="muted" style="margin:4px 0 0;font-size:13px">Están en Camareros, abajo.</p></section>`:''}
 let MASV=false,TODOS=false;
 function vCajaAntigua(){const k=EST.caja;return k&&k.abierta?`<section class="card"><h2>Caja abierta (datos de ${hace(EST.t)})</h2><div class="kpis"><div class="kpi big"><div class="l">Cobrado</div><div class="v">${eur(k.total)}</div></div><div class="kpi"><div class="l">Efectivo</div><div class="v">${eur(k.ef)}</div></div><div class="kpi"><div class="l">Tarjeta</div><div class="v">${eur(k.tj)}</div></div></div></section>`:''}
 function vPedResumen(){const P=(VIVO&&VIVO.pedidos)||{};const n=Object.values(P).reduce((a,l)=>a+l.length,0);if(!n)return '';
-  return `<section class="card"><div class="row"><h2 style="margin:0">Hay ${n} ${n===1?'cosa':'cosas'} por pedir</h2><span class="sp"></span><button class="btn sm pri" data-tab="pedidos">Ver pedidos</button></div></section>`}
-function aDirecto(){activaGraf();activaCobrar((VIVO&&VIVO.cuentas)||[]);$$('[data-ircal]').forEach(b=>b.onclick=()=>{TAB='calendario';pinta();scrollTo(0,0)});activaPregunta();const m=$('#masv');if(m)m.onclick=()=>{MASV=!MASV;pinta()};const t=$('#todos');if(t)t.onclick=()=>{TODOS=!TODOS;pinta()}}
+  return `<section class="card"><div class="row"><h2 style="margin:0">Hay ${n} ${n===1?'cosa':'cosas'} por pedir</h2></div><p class="muted" style="margin:4px 0 0;font-size:13px">Están en Pedidos, abajo.</p></section>`}
+function aDirecto(){activaGraf();activaCobrar((VIVO&&VIVO.cuentas)||[]);activaPregunta();$$('[data-vercu]').forEach(a=>a.onclick=ev=>{ev.preventDefault();const c=$('#ctas');if(c)c.scrollIntoView({behavior:'smooth',block:'start'})});const m=$('#masv');if(m)m.onclick=()=>{MASV=!MASV;pinta()};const t=$('#todos');if(t)t.onclick=()=>{TODOS=!TODOS;pinta()}}
 
 /* ---------- Pedidos (dueño, 23 nov 2026: «una pestaña para la falta, todo lo que hay que pedir; enlazar el móvil de cada proveedor y
    mandarlo desde aquí con un clic»). La lista la manda la tablet; los teléfonos puestos aquí se guardan en config.provTel y la tablet
@@ -907,11 +962,12 @@ function vPedidos(){
        <td class="r"><button class="btn sm" data-aj="${esc(r.k)}" data-pv="${esc(pv)}" style="min-width:92px;justify-content:flex-end;text-align:right;white-space:normal;font-weight:700;${r.aj?'border-color:var(--accent);':''}" aria-label="Cambiar la cantidad de ${esc(r.nm)}">${r.fuera?'No se pide':esc(r.q)} ✎</button>${r.aj?`<div class="muted" style="font-size:11.5px;margin-top:2px">tablet: ${esc(r.q0)}</div>`:''}</td></tr>`).join('')}</tbody></table>
      <p class="muted" style="font-size:12.5px;margin:6px 0 0">Toca la cantidad para cambiarla, cambiar el proveedor o quitar el producto. El ✓ marca lo que ya está pedido (se pone solo al enviar por WhatsApp o copiar); si luego añades algo, el mensaje lleva solo lo nuevo.</p>
      <details style="margin-top:8px"><summary class="muted" style="font-size:13px;cursor:pointer">Ver el mensaje</summary><pre class="msg">${esc(txt)}</pre></details>
-     <div class="row" style="margin-top:10px">${tel?`<a class="btn pri wa" href="https://wa.me/${tel}?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener" data-env="${esc(pv)}">${hecho?'Volver a enviar':nP?'Enviar lo nuevo':'Enviar por WhatsApp'}</a>`:`<button class="btn pri" data-tel="${esc(pv)}">Poner su WhatsApp</button>`}
-     <button class="btn sm" data-tel="${esc(pv)}">${tel?'Cambiar teléfono':'Teléfono'}</button><button class="btn sm" data-cp="${esc(pv)}">Copiar</button><button class="btn sm" data-mt="${esc(pv)}">Pasar todo a…</button></div>
+     <div class="row" style="margin-top:10px">${tel?`<a class="btn pri wa" href="https://wa.me/${tel}?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener" data-env="${esc(pv)}">${hecho?'Volver a enviar':nP?'Enviar lo nuevo':'Enviar por WhatsApp'}</a>`:`${esCam()?'':`<button class="btn pri" data-tel="${esc(pv)}">Poner su WhatsApp</button>`}`}
+     ${esCam()?'':`<button class="btn sm" data-tel="${esc(pv)}">${tel?'Cambiar teléfono':'Teléfono'}</button>`}<button class="btn sm" data-cp="${esc(pv)}">Copiar</button><button class="btn sm" data-mt="${esc(pv)}">Pasar todo a…</button></div>
      <div class="row" style="margin-top:8px;gap:8px">${hecho?'':`<button class="btn" data-pmt="${esc(pv)}" style="flex:1">✓ Marcar todo como pedido</button>`}<button class="btn${hecho?' pri':''}" data-lle="${esc(pv)}" style="flex:1${hecho?';background:#3E8E4A;border-color:#3E8E4A':''}">${pv==='Makro'?'Comprado':'Ha llegado'}</button></div>
      ${tel?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">Se abre WhatsApp con el pedido escrito para ${esc(telDe(pv))}. Solo falta darle a enviar.</p>`:''}</section>`}).join('')
    :`<section class="card"><p style="margin:0"><b>No hay nada por pedir.</b></p><p class="muted" style="margin:4px 0 0;font-size:13px">Cuando algo baje del mínimo o un camarero apunte una falta, sale aquí.</p></section>`;
+  if(esCam())return h;
   h+=`<section class="card"><h2>Teléfonos de los proveedores</h2><div class="list">${todos.map(nm=>{const t=telDe(nm);return `<button class="it" data-tel="${esc(nm)}"><div class="sp"><div class="t">${esc(nm)}</div><div class="s">${t?esc(t):'Sin WhatsApp'}</div></div><span class="pill ${t&&telWa(t)?'p-ok':'p-warn'}">${t&&telWa(t)?'WhatsApp':'Poner'}</span></button>`}).join('')||'<p class="muted" style="margin:0">La tablet aún no ha mandado proveedores.</p>'}</div>
    <button class="btn sm" id="pvnuevo" style="margin-top:8px">Añadir proveedor</button><p class="muted" style="font-size:12.5px;margin:8px 0 0">Lo que cambies aquí llega a la tablet en menos de media hora. Lo que cambies en los pedidos (cantidades y proveedores) se ve también en la tablet, y lo que cambie Isidro en la tablet se ve aquí.</p></section>`;
   return h}
@@ -919,7 +975,7 @@ function aPedidos(){
   $$('[data-aj]').forEach(b=>b.onclick=()=>ajustaPed(b.dataset.pv,b.dataset.aj));
   $$('[data-tel]').forEach(b=>b.onclick=()=>editaTel(b.dataset.tel));
   const nv=$('#pvnuevo');if(nv)nv.onclick=()=>editaTel(null);
-  $$('[data-env]').forEach(a=>a.addEventListener('click',()=>{const pv=a.dataset.env;Promise.resolve(marcaPedido(pv,null,true)).finally(()=>{const c=config();c.enviados=c.enviados&&typeof c.enviados==='object'?c.enviados:{};c.enviados[pv]={t:Date.now()};guardaCfg('Enviado y marcado como pedido.')})}));
+  $$('[data-env]').forEach(a=>a.addEventListener('click',()=>{const pv=a.dataset.env;Promise.resolve(marcaPedido(pv,null,true)).finally(()=>{api('POST','pedido',{aj:{},pp:{},env:pv}).then(r=>{const c=config();c.enviados=r.enviados||c.enviados;if(CFG0)CFG0.enviados=copiaJ(c.enviados);toast('Enviado y marcado como pedido.');pinta()}).catch(e=>toast('No se pudo apuntar el envío: '+e.message))})}));
   $$('[data-pm]').forEach(b=>b.onclick=()=>{const k=b.dataset.pm,ya=b.getAttribute('aria-pressed')==='true';guardaPed({pm:{[k]:ya?null:1}},ya?'Quitada la marca de pedido.':'Marcado como pedido.')});
   $$('[data-pmt]').forEach(b=>b.onclick=()=>marcaPedido(b.dataset.pmt,'Todo marcado como pedido.'));
   $$('[data-lle]').forEach(b=>b.onclick=()=>haLlegado(b.dataset.lle));
@@ -996,7 +1052,7 @@ function extraPend(id){const c=config(),R=reparto(id),W={};
   fichajes().filter(f=>f.p===id&&f.out).sort((a,b)=>a.in-b.in).forEach(f=>{const l=lunesDe(ymd(f.in)),w=W[l]||(W[l]={l,E:0,P:0,dias:[],libres:[]}),r=R[f.k]||{e:0};w.E+=r.e;
     if(c.pagado[f.k])w.P+=+c.pagado[f.k].e||0;else{w.libres.push(f);if(r.e>0)w.dias.push({f,e:r.e})}});
   const sem=Object.values(W).map(w=>Object.assign(w,{pend:Math.max(0,w.E-w.P)})).filter(w=>w.pend>0&&w.libres.length).sort((a,b)=>a.l<b.l?-1:1);
-  const min=sem.reduce((a,w)=>a+w.pend,0);return {sem,min,eur:r2(sem.reduce((a,w)=>a+w.pend/60*precioH(id,w.l),0))}}
+  const min=sem.reduce((a,w)=>a+w.pend,0);return {sem,min,eur:r2(sem.reduce((a,w)=>a+w.pend/60*preciosSem(id,w.l).pe,0))}}
 function historialExtra(id){const c=config(),G={},K=new Set(fichajes().filter(f=>f.p===id).map(f=>f.k));const L=(c.liqExtra&&c.liqExtra[id])||[];
   Object.entries(c.pagado).forEach(([k,p])=>{if(!p||!K.has(k)||p.liq)return;const g=G[p.at]||(G[p.at]={at:p.at,min:0,eur:0,dias:0,antes:1});g.min+=+p.e||0;g.eur+=+p.eur||0;g.dias++});
   return L.map(x=>Object.assign({},x)).concat(Object.values(G).filter(g=>g.min>0||g.eur>0)).sort((a,b)=>b.at-a.at)}
@@ -1011,19 +1067,99 @@ function liquidaExtra(id,despues){const c=config(),X=extraPend(id);if(!X.min){to
       c.pagado[f.k]={at:ahora,in:f.in,out:f.out,m:r.m,o:r.o,e,eur:r2(e/60*precioH(id,ymd(f.in))),liq};n++})});
     c.liqExtra=c.liqExtra&&typeof c.liqExtra==='object'?c.liqExtra:{};(c.liqExtra[id]=c.liqExtra[id]||[]).push({at:ahora,min:X.min,eur:X.eur,dias:n,id:liq});
     await guardaCfg('Pagadas '+hm(X.min)+' de horas extra ('+eur(X.eur)+'). Saldo a cero.');cierra();despues&&despues()}})}
-function hojaHoras(id){const x=camDe(id);let mes=ymd(Date.now()).slice(0,7);const sel=new Set();
-  const draw=o=>{const c=config(),R=reparto(id),hoyM=ymd(Date.now()).slice(0,7);
+/* ===== Ficha del camarero y pagos (14 dic 2026) =====
+   El dueño: «al abrir la ficha de Eli, Erika, Isa… quiero ver directamente su horario (con un botón para editarlo), sus horas
+   ordinarias y sus horas extra (con el desglose por fecha al abrir el detalle) y su tarifa, editable desde la misma ficha». Y:
+   «haz que Mes, Horas y resumen y Pagado consulten los mismos registros de horas y pagos… Isa: en Mes me aparecen 367,77 € a pagar
+   aunque ya los pagué».
+   Por qué no cuadraba: la tabla «Mes» calculaba «A pagar» con las horas extra del mes y NO restaba nada de lo pagado; «Pagado» y
+   «Liquidar» sí lo guardaban (config.pagado, por día). Ahora todas las vistas salen de estadoMes(): mismas semanas (cada semana en el
+   mes de su domingo), mismas horas (reparto) y mismos pagos (config.pagado por día y config.pagos para lo pagado aparte).
+   config.pagos = [{id, p, at:'AAAA-MM-DD' (día del pago), con:'ord'|'extra'|'otro', mes:'AAAA-MM', eur, min, nota, t}]
+     · 'ord'  : ordinarias (o nómina) de ese mes. El mes queda pagado cuando lo pagado llega a lo que toca.
+     · 'extra': horas extra pagadas aparte. Al registrarlo se marcan como pagados los días con extra de ese mes (y, si sobra, los más
+                antiguos), igual que «Liquidar»: así el saldo baja solo lo que entra en ese pago y no se paga dos veces. */
+/* Precio medio de la hora en una semana, día a día (si la tarifa cambia a mitad de semana, cada día va a su precio). */
+function preciosSem(id,l){const R=reparto(id),fin=masDias(l,6);let e=0,ee=0,o=0,oe=0;
+  fichajes().filter(f=>f.p===id&&f.out&&ymd(f.in)>=l&&ymd(f.in)<=fin).forEach(f=>{const r=R[f.k];if(!r)return;const p=precioH(id,ymd(f.in));e+=r.e;ee+=r.e*p;o+=r.o;oe+=r.o*p});
+  const d=precioH(id,fin);return {pe:e?ee/e:d,po:o?oe/o:d}}
+const pagosDe=id=>((config().pagos)||[]).filter(p=>p&&p.p===id);
+function ordDevengo(id,r){const x=camDe(id);return x&&x.cmes>0?{eur:+x.cmes,nomina:true}:{eur:r2(r.sems.reduce((a,s)=>a+s.ord/60*preciosSem(id,s.lunes).po,0)),nomina:false}}
+function estadoMes(id,mes){const c=config(),r=resumenMes(id,mes),W=new Set(r.sems.map(s=>s.lunes)),PW={};
+  fichajes().filter(f=>f.p===id&&f.out&&W.has(lunesDe(ymd(f.in)))).forEach(f=>{const p=c.pagado[f.k];if(p){const l=lunesDe(ymd(f.in));PW[l]=(PW[l]||0)+(+p.e||0)}});
+  let extPagMin=0,extPendMin=0,extPendEur=0;r.sems.forEach(s=>{const pg=Math.min(s.extra,PW[s.lunes]||0);extPagMin+=pg;const pe=Math.max(0,s.extra-pg);extPendMin+=pe;extPendEur+=pe/60*preciosSem(id,s.lunes).pe});
+  const ordMin=r.sems.reduce((a,s)=>a+s.ord,0),dv=ordDevengo(id,r),P=pagosDe(id).filter(p=>p.mes===mes);
+  const ordPag=r2(P.filter(p=>p.con==='ord').reduce((a,p)=>a+(+p.eur||0),0)),otros=r2(P.filter(p=>p.con==='otro').reduce((a,p)=>a+(+p.eur||0),0));
+  const enCurso=r.sems.some(s=>!s.cerrada);
+  return {mes,r,tot:r.tot,ordMin,ordEur:dv.eur,nomina:dv.nomina,ordPag,ordPend:r2(Math.max(0,dv.eur-ordPag)),extMin:r.extra,extEur:r.eur,extPagMin,extPendMin,extPendEur:r2(extPendEur),otros,enCurso}}
+const okPill=t=>`<span class="pill p-ok">✓ ${t}</span>`,pendPill=t=>`<span class="pill p-warn">${t}</span>`;
+const estOrd=s=>!s.ordEur&&!s.ordMin?'<span class="muted">—</span>':s.ordPend<0.01?okPill('pagadas'):pendPill('falta '+eur(s.ordPend));
+const estExt=s=>!s.extMin?'<span class="muted">sin extra</span>':s.extPendMin<1?okPill('pagadas'):pendPill('falta '+hm(s.extPendMin)+' · '+eur(s.extPendEur));
+/* Marca como pagados «min» minutos de extra: primero las semanas del mes «mes», luego las más antiguas. Devuelve lo que se marca. */
+function planExtra(id,min,mes){const X=extraPend(id),R=reparto(id),out=[];let resto=Math.round(min);
+  const S=X.sem.slice().sort((a,b)=>{const am=masDias(a.l,6).slice(0,7)===mes?0:1,bm=masDias(b.l,6).slice(0,7)===mes?0:1;return am-bm||(a.l<b.l?-1:1)});
+  S.forEach(w=>{if(resto<=0)return;const toda=resto>=w.pend;let q=Math.min(w.pend,resto);resto-=q;const L=w.libres,rr=f=>R[f.k]||{m:minDe(f),o:minDe(f),e:0};
+    // Semana entera: se marcan todos sus días sin pagar (el último se queda con el ajuste), como «Liquidar». Semana a medias: solo los días con extra que entran.
+    if(toda)L.forEach((f,i)=>{const r=rr(f),e=i===L.length-1?q:Math.min(r.e,q);q-=e;out.push({f,r,e,l:w.l})});
+    else L.forEach(f=>{const r=rr(f);if(q<=0||!(r.e>0))return;const e=Math.min(r.e,q);q-=e;out.push({f,r,e,l:w.l})})});
+  return {dias:out,min:Math.round(min)-Math.max(0,resto),sobra:Math.max(0,resto)}}
+function apuntaPlan(id,plan,liq,ahora){const c=config();plan.dias.forEach(({f,r,e})=>{c.pagado[f.k]={at:ahora,in:f.in,out:f.out,m:r.m,o:r.o,e,eur:r2(e/60*precioH(id,ymd(f.in))),liq}})}
+/* Registrar un pago ya hecho (con su fecha, importe y concepto). */
+function registraPago(id,despues){const x=camDe(id),hoy=ymd(Date.now()),mes0=hoy.slice(0,7);
+  const o=hoja(`<div class="row"><h3>Registrar un pago ya hecho</h3><button class="btn sm" data-x>Cancelar</button></div>
+   <section class="card" style="display:flex;flex-direction:column;gap:12px">
+    <div class="seg" style="display:flex;gap:6px">${[['ord',x&&x.cmes?'Nómina / ordinarias':'Horas ordinarias'],['extra','Horas extra'],['otro','Otro']].map(([k,t],i)=>`<button class="btn sm ${i?'':'pri'}" data-con="${k}" style="flex:1">${t}</button>`).join('')}</div>
+    <div class="row"><label class="f">Mes que se paga<input class="inp" id="rpm" type="month" value="${mes0}"></label><label class="f">Día del pago<input class="inp" id="rpd" type="date" value="${hoy}" max="${hoy}"></label></div>
+    <div class="row"><label class="f">Importe (€)<input class="inp" id="rpe" type="text" inputmode="decimal" placeholder="0,00"></label><label class="f" id="rphw">Horas extra<input class="inp" id="rph" type="text" inputmode="decimal" placeholder="Ej.: 5,5"></label></div>
+    <label class="f">Nota (opcional)<input class="inp" id="rpn" maxlength="120" placeholder="Ej.: Bizum, efectivo…"></label>
+    <div id="rpv" class="note" style="margin:0"></div>
+    <button class="btn big" id="rpok" style="width:100%;background:#1F9D5A;color:#fff;border-color:#1F9D5A;font-size:17px">Registrar el pago</button></section>`);
+  let con='ord';const q=s=>o.querySelector(s),num=s=>{const v=parseFloat(String(q(s).value).replace(',','.'));return isFinite(v)?v:0};
+  const vista=()=>{const mes=q('#rpm').value||mes0,s=estadoMes(id,mes);q('#rphw').style.display=con==='extra'?'':'none';let h='';
+    if(con==='ord')h=`${s.nomina?'Nómina':'Ordinarias'} de ${esc(mesTxt(mes))}: ${hm(s.ordMin)}${s.nomina?'':' · '+eur(s.ordEur)}${s.nomina?' · '+eur(s.ordEur):''}. Ya pagado: ${eur(s.ordPag)}. ${s.ordPend>0?'Falta: <b>'+eur(s.ordPend)+'</b>.':'<b>Ya está pagado.</b>'}`;
+    else if(con==='extra'){const X=extraPend(id),hh=num('#rph')||(num('#rpe')?num('#rpe')/precioH(id)*1:0),min=Math.round(hh*60),pl=min?planExtra(id,min,mes):null;
+      h=`Extra sin pagar: <b>${hm(X.min)}</b> (${eur(X.eur)}). ${pl?(D=>`Se pagan ${hm(pl.min)} de ${D.length} ${D.length===1?'día':'días'}: ${D.slice(0,8).map(d=>esc(diaCort(ymd(d.f.in)))+' '+hm(d.e)).join(' · ')}${D.length>8?'…':''}.`)(pl.dias.filter(d=>d.e>0))+`${pl.sobra?' <b>Sobran '+hm(pl.sobra)+'</b>: no hay tantas horas extra sin pagar.':''}`:'Pon las horas que pagaste (o el importe).'}`}
+    else h='Queda en el historial; no cambia horas ni saldo.';q('#rpv').innerHTML=h};
+  o.querySelectorAll('[data-con]').forEach(b=>b.onclick=()=>{con=b.dataset.con;o.querySelectorAll('[data-con]').forEach(z=>z.classList.toggle('pri',z===b));vista()});
+  ['#rpm','#rpe','#rph'].forEach(s=>q(s).oninput=vista);vista();
+  q('#rpok').onclick=async()=>{const c=config(),mes=q('#rpm').value,at=q('#rpd').value,eu=r2(num('#rpe')),hh=num('#rph'),nota=q('#rpn').value.trim();
+    if(!mes||!at){toast('Pon el mes y el día del pago.');return}
+    let min=con==='extra'?Math.round((hh||(eu?eu/precioH(id,mes+'-15'):0))*60):0,importe=eu;
+    if(con==='extra'){if(!min){toast('Pon las horas extra que pagaste.');return}if(!importe)importe=r2(min/60*precioH(id,mes+'-15'))}else if(!(importe>0)){toast('Pon el importe.');return}
+    c.pagos=Array.isArray(c.pagos)?c.pagos:[];
+    const igual=c.pagos.find(p=>p.p===id&&p.con===con&&p.mes===mes&&p.at===at&&Math.abs((+p.eur||0)-importe)<0.01);
+    if(igual){toast('Ese pago ya está registrado ('+diaCorto(igual.at)+', '+eur(igual.eur)+'). No lo apunto dos veces.');return}
+    const pid='g'+Date.now().toString(36),ahora=new Date(at+'T12:00:00').getTime();
+    if(con==='extra'){const pl=planExtra(id,min,mes);if(!pl.dias.length){toast('No hay horas extra sin pagar que marcar.');return}apuntaPlan(id,pl,pid,ahora);min=pl.min}
+    c.pagos.push({id:pid,p:id,at,con,mes,eur:importe,min:min||undefined,nota:nota||undefined,t:Date.now()});
+    q('#rpok').disabled=true;q('#rpok').textContent='Guardando…';
+    if(await guardaCfg('Pago registrado: '+eur(importe)+'.')){o.remove();despues&&despues()}else{q('#rpok').disabled=false;q('#rpok').textContent='Registrar el pago'}}}
+/* Historial único: liquidaciones, días marcados con «Pagado» y pagos registrados. */
+function historialPagos(id){const c=config(),K=new Set(fichajes().filter(f=>f.p===id).map(f=>f.k)),G={};
+  const L=((c.liqExtra&&c.liqExtra[id])||[]).map(x=>({tipo:'liq',id:x.id,at:x.at,txt:'Liquidación de horas extra',det:hm(x.min)+' · '+x.dias+' '+(x.dias===1?'día':'días'),eur:x.eur}));
+  Object.entries(c.pagado).forEach(([k,p])=>{if(!p||!K.has(k)||p.liq)return;const g=G[p.at]||(G[p.at]={tipo:'dias',at:p.at,min:0,eur:0,n:0});g.min+=+p.e||0;g.eur+=+p.eur||0;g.n++});
+  const D=Object.values(G).filter(g=>g.min>0||g.eur>0).map(g=>({tipo:'dias',at:g.at,txt:'Días marcados «Pagado»',det:hm(g.min)+' extra · '+g.n+' '+(g.n===1?'día':'días'),eur:r2(g.eur)}));
+  const P=pagosDe(id).map(p=>({tipo:'pago',id:p.id,at:new Date(p.at+'T12:00:00').getTime(),txt:(p.con==='ord'?(camDe(id)&&camDe(id).cmes?'Nómina':'Ordinarias'):p.con==='extra'?'Horas extra':'Otro pago')+' de '+mesTxt(p.mes),det:(p.min?hm(p.min)+' · ':'')+(p.nota||''),eur:p.eur}));
+  return L.concat(D,P).sort((a,b)=>b.at-a.at)}
+function quitaPago(id,h){const c=config();if(h.tipo==='pago')c.pagos=(c.pagos||[]).filter(p=>p.id!==h.id);if(h.tipo==='liq'&&c.liqExtra&&c.liqExtra[id])c.liqExtra[id]=c.liqExtra[id].filter(x=>x.id!==h.id);
+  if(h.id)Object.keys(c.pagado).forEach(k=>{if(c.pagado[k]&&c.pagado[k].liq===h.id)delete c.pagado[k]})}
+/* Tarifa editable en la ficha (con día desde el que vale). */
+function guardaTarifa(id,eu,desde){const y=camDe(id);if(!y||!(eu>0))return Promise.resolve(false);eu=r2(eu);if(eu===precioH(id,desde))return Promise.resolve(true);
+  y.precios=(y.precios||[]).filter(p=>p.desde!==desde);y.precios.push({desde,eur:eu});y.precios.sort((a,b)=>a.desde<b.desde?-1:1);return guardaCfg('Tarifa guardada: '+eur(eu)+'/h desde el '+diaCorto(desde)+'.')}
+function hojaHoras(id){const x=camDe(id);let mes=ymd(Date.now()).slice(0,7),abierto=false;const sel=new Set();
+  const draw=o=>{const c=config(),R=reparto(id),hoy=ymd(Date.now()),hoyM=hoy.slice(0,7),S=estadoMes(id,mes),X=extraPend(id),H=historialPagos(id);
+    const T=(c.horario||[]).filter(h=>h.p===id&&h.f>=hoy&&h.f<=masDias(hoy,13)).sort((a,b)=>(a.f+a.d)<(b.f+b.d)?-1:1);
     const L=fichajes().filter(f=>f.p===id&&ymd(f.in).slice(0,7)===mes).sort((a,b)=>b.in-a.in);
     [...sel].forEach(k=>{if(c.pagado[k])sel.delete(k)});const n=fichajes().filter(f=>f.p===id&&f.out&&sel.has(f.k)).length;const txt=n?textoPago(id,sel):'';const tel=telWa(x&&x.tel);
+    const Pr=(x&&x.precios||[]).slice().sort((a,b)=>a.desde<b.desde?-1:1);
     o.firstChild.innerHTML=`<div class="row"><h3>${esc(x?x.nm:nombre(id))}</h3>${x?'<button class="btn sm" data-ed>Datos</button>':''}<button class="btn sm" data-x>Cerrar</button></div>
-    ${(()=>{const X=extraPend(id),H=historialExtra(id);return `<section class="card"><h2>Horas extra pendientes</h2>
-     <div class="kpis"><div class="kpi"><div class="l">Saldo sin pagar</div><div class="v">${hm(X.min)}</div></div><div class="kpi"><div class="l">Importe</div><div class="v">${eur(X.eur)}</div></div></div>
-     ${X.min?`<ul class="bl-ul" style="margin-top:8px">${X.sem.map(w=>{const sd=w.dias.reduce((a,d)=>a+d.e,0);return w.dias.map(d=>`<li><div>${esc(may(new Date(d.f.in).toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'})))}<small>${hhmm(d.f.in)} a ${hhmm(d.f.out)}</small></div><b>${hm(d.e)}</b></li>`).join('')+(Math.abs(sd-w.pend)>0.5?`<li><div class="muted">Ajuste de la semana del ${esc(diaCorto(w.l))}<small>por lo ya pagado o corregido esa semana</small></div><b>${w.pend-sd<0?'−':''}${hm(Math.abs(w.pend-sd))}</b></li>`:'')}).join('')}</ul>
-      <button class="btn big" data-liq style="width:100%;margin-top:10px;background:#1F9D5A;color:#fff;border-color:#1F9D5A">Liquidar horas extra (${hm(X.min)})</button>`:'<p class="muted" style="margin:8px 0 0">No tiene horas extra pendientes.</p>'}
-     ${H.length?`<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">Historial de pagos de extra (${H.length})</summary><ul class="bl-ul">${H.map(h=>`<li><div>${esc(diaLargo(ymd(h.at)))}<small>${h.dias} ${h.dias===1?'día':'días'}${h.antes?' · marcado con «Pagado»':' · liquidación'}</small></div><b>${hm(h.min)} · ${eur(r2(h.eur))}</b></li>`).join('')}</ul></details>`:''}</section>`})()}
+    <section class="card"><div class="row" style="align-items:center"><h2 style="margin:0">Horario</h2><span class="sp"></span><button class="btn sm pri" data-hor>Editar horario</button></div>
+     <div class="list" style="margin-top:6px">${T.map(h=>`<div class="it" style="cursor:default"><div class="sp"><div class="t">${diaTxt(h.f)}</div>${h.nota?`<div class="s">${esc(h.nota)}</div>`:''}</div><div class="n"><b>${h.d}–${h.h}</b></div></div>`).join('')||'<p class="muted" style="margin:0">Sin turnos en las dos próximas semanas.</p>'}</div></section>
     <section class="card"><div class="nav"><button class="btn sm" data-mp aria-label="Mes anterior">‹</button><b>${mesTxt(mes)}</b><button class="btn sm" data-mn aria-label="Mes siguiente" ${mes>=hoyM?'disabled':''}>›</button></div>
-     ${(()=>{const P=L.filter(f=>c.pagado[f.k]),N=L.filter(f=>f.out&&!c.pagado[f.k]);const sp=P.reduce((a,f)=>a+(+c.pagado[f.k].eur||0),0),np=sumaPago(id,new Set(N.map(f=>f.k)));
-       return `<div class="kpis" style="margin-top:8px"><div class="kpi"><div class="l">Pagado este mes</div><div class="v">${eur(r2(sp))}</div></div><div class="kpi"><div class="l">Extra sin pagar</div><div class="v">${eur(np.eur)}</div></div></div>`})()}
+     <div class="kpis" style="margin-top:10px"><div class="kpi"><div class="l">Horas ordinarias</div><div class="v">${hm(S.ordMin)}</div></div><div class="kpi"><div class="l">Horas extra</div><div class="v">${hm(S.extMin)}</div></div></div>
+     <dl class="kv" style="margin-top:10px"><dt>${S.nomina?'Nómina':'Ordinarias'} (${eur(S.ordEur)})</dt><dd>${estOrd(S)}</dd><dt>Extra (${eur(S.extEur)})</dt><dd>${estExt(S)}</dd>${S.otros?`<dt>Otros pagos</dt><dd>${eur(S.otros)}</dd>`:''}</dl>
+     ${S.enCurso?'<p class="muted" style="font-size:12.5px;margin:6px 0 0">Mes en curso: cuenta hasta hoy.</p>':''}
+     <details data-det ${abierto?'open':''} style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">Desglose por fecha (${L.length} ${L.length===1?'día':'días'})</summary>
      <p class="muted" style="font-size:13px;margin:8px 0">Marca los días que vas a pagar. «Corregir» cambia la hora. Los días pagados quedan bloqueados.</p>
      <div class="list">${L.map(f=>{const r=R[f.k],pg=c.pagado[f.k];if(pg)return `<div class="it" style="cursor:default;gap:10px;background:#EAF6EE;border-radius:10px;padding-left:8px"><span style="width:24px;flex:none;color:#1F7A47;font-weight:700;text-align:center">✓</span>
        <div class="sp"><div class="t">${diaLargo(ymd(f.in))}</div><div class="s">${hhmm(f.in)} a ${hhmm(f.out)} · ${hm(r?r.m:minDe(f))}${r&&r.e?' · '+hm(r.e)+' extra':''} · pagado el ${diaCorto(ymd(pg.at))}${pg.eur?' ('+eur(pg.eur)+')':''}</div></div>
@@ -1031,13 +1167,27 @@ function hojaHoras(id){const x=camDe(id);let mes=ymd(Date.now()).slice(0,7);cons
        return `<div class="it" style="cursor:default;gap:10px">${f.out?`<input type="checkbox" data-sel="${esc(f.k)}" ${sel.has(f.k)?'checked':''} style="width:24px;height:24px;flex:none" aria-label="Marcar ${esc(diaLargo(ymd(f.in)))}">`:'<span style="width:24px;flex:none"></span>'}
        <label class="sp" for="" data-tg="${esc(f.k)}" style="cursor:pointer"><div class="t">${diaLargo(ymd(f.in))}</div><div class="s">${hhmm(f.in)} a ${f.out?hhmm(f.out)+' · '+hm(r.m)+(r.e?' · <b style="color:var(--ink)">'+hm(r.e)+' extra</b>':''):'<b style="color:#A3231F">sin salida</b>'}${f.corr?' · corregido':''}</div></label>
        <button class="btn sm" data-cor="${esc(f.k)}">Corregir</button></div>`}).join('')||'<p class="muted" style="margin:0">Sin fichajes este mes.</p>'}</div>
-     <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">${L.some(f=>f.out&&!c.pagado[f.k])?'<button class="btn sm" data-all>Marcar lo que falta por pagar</button>':''}${n?'<button class="btn sm" data-none>Quitar marcas</button>':''}<button class="btn sm" data-add>Añadir un día</button></div></section>
-    ${n?`<section class="card"><h2>Resumen (${n} ${n===1?'día':'días'})</h2><pre class="msg" style="margin:0">${esc(txt)}</pre></section>
-    <button class="btn big" data-pay style="width:100%;font-size:17px;padding:14px;margin-bottom:8px;background:#1F9D5A;color:#fff;border-color:#1F9D5A">Pagado (${eur(sumaPago(id,sel).eur)})</button>
-    <div style="display:flex;gap:8px"><button class="btn pri big" data-cp style="flex:1;font-size:17px;padding:14px">Copiar</button><a class="btn big" style="flex:1;font-size:17px;padding:14px" href="https://wa.me/${tel||''}?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">WhatsApp</a></div>`
-    :'<p class="muted" style="text-align:center;margin:6px 0 0">Marca uno o más días para ver el resumen.</p>'}`;
+     <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">${L.some(f=>f.out&&!c.pagado[f.k])?'<button class="btn sm" data-all>Marcar lo que falta por pagar</button>':''}${n?'<button class="btn sm" data-none>Quitar marcas</button>':''}<button class="btn sm" data-add>Añadir un día</button></div>
+     ${n?`<h3 style="font-size:15px;margin:12px 0 4px">Resumen (${n} ${n===1?'día':'días'})</h3><pre class="msg" style="margin:0">${esc(txt)}</pre>
+     <button class="btn big" data-pay style="width:100%;font-size:17px;padding:14px;margin:8px 0;background:#1F9D5A;color:#fff;border-color:#1F9D5A">Pagado (${eur(sumaPago(id,sel).eur)})</button>
+     <div style="display:flex;gap:8px"><button class="btn pri" data-cp style="flex:1">Copiar</button><a class="btn" style="flex:1;text-align:center" href="https://wa.me/${tel||''}?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">WhatsApp</a></div>`:''}</details></section>
+    <section class="card" style="display:flex;flex-direction:column;gap:10px"><h2 style="margin:0">Tarifa por hora</h2>
+     <div class="row" style="align-items:flex-end;gap:8px"><label class="f" style="flex:1">€ por hora<input class="inp" id="ftar" type="text" inputmode="decimal" value="${String(precioH(id)).replace('.',',')}" style="font-size:20px;font-weight:700"></label><label class="f" style="flex:1">Desde el día<input class="inp" id="ftad" type="date" value="${hoy}"></label></div>
+     <button class="btn pri" data-tar>Guardar tarifa</button>
+     <p class="muted" style="font-size:12.5px;margin:0">El precio nuevo vale desde ese día; lo de antes se queda al precio de antes.${Pr.length?' Precios: '+Pr.map(p=>eur(p.eur)+' desde el '+esc(diaCorto(p.desde))).join(' · ')+'.':' Ahora usa el general de Ajustes.'}</p></section>
+    <section class="card"><h2>Horas extra sin pagar</h2>
+     <div class="kpis"><div class="kpi"><div class="l">Saldo (todas las semanas)</div><div class="v">${hm(X.min)}</div></div><div class="kpi"><div class="l">Importe</div><div class="v">${eur(X.eur)}</div></div></div>
+     ${X.min?`<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:700">Por fecha</summary><ul class="bl-ul">${X.sem.map(w=>{const sd=w.dias.reduce((a,d)=>a+d.e,0);return w.dias.map(d=>`<li><div>${esc(may(new Date(d.f.in).toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'})))}<small>${hhmm(d.f.in)} a ${hhmm(d.f.out)}</small></div><b>${hm(d.e)}</b></li>`).join('')+(Math.abs(sd-w.pend)>0.5?`<li><div class="muted">Ajuste de la semana del ${esc(diaCorto(w.l))}<small>por lo ya pagado o corregido esa semana</small></div><b>${w.pend-sd<0?'−':''}${hm(Math.abs(w.pend-sd))}</b></li>`:'')}).join('')}</ul></details>
+      <button class="btn big" data-liq style="width:100%;margin-top:10px;background:#1F9D5A;color:#fff;border-color:#1F9D5A">Liquidar horas extra (${hm(X.min)})</button>`:'<p class="muted" style="margin:8px 0 0">No tiene horas extra pendientes.</p>'}</section>
+    <section class="card"><div class="row" style="align-items:center"><h2 style="margin:0">Pagos</h2><span class="sp"></span><button class="btn sm" data-rp>Registrar un pago ya hecho</button></div>
+     ${H.length?`<ul class="bl-ul" style="margin-top:6px">${H.map((h,i)=>`<li><div>${esc(h.txt)}<small>${esc(diaCorto(ymd(h.at)))}${h.det?' · '+esc(h.det):''}</small></div><b>${eur(h.eur||0)}</b>${h.tipo!=='dias'?`<button class="btn sm" data-qp="${i}" style="margin-left:6px">Quitar</button>`:''}</li>`).join('')}</ul>`:'<p class="muted" style="margin:6px 0 0">Todavía no hay pagos.</p>'}</section>`;
     const q=(k,f)=>{const e=o.querySelector(k);if(e)e.onclick=f};
     q('[data-x]',()=>o.remove());q('[data-ed]',()=>{o.remove();editaCam(id)});q('[data-liq]',()=>liquidaExtra(id,()=>draw(o)));
+    q('[data-hor]',()=>{editaHorario(id);const s=[...document.querySelectorAll('.sheet')].pop();if(s){const ob=new MutationObserver(()=>{if(!document.body.contains(s)){ob.disconnect();draw(o)}});ob.observe(document.body,{childList:true})}});
+    q('[data-rp]',()=>registraPago(id,()=>draw(o)));
+    const dt=o.querySelector('[data-det]');if(dt)dt.ontoggle=()=>{abierto=dt.open};
+    q('[data-tar]',async()=>{const v=parseFloat(String(o.querySelector('#ftar').value).replace(',','.')),d=o.querySelector('#ftad').value||hoy;if(!(v>0)){toast('Pon un precio por hora.');return}if(await guardaTarifa(id,v,d))draw(o)});
+    o.querySelectorAll('[data-qp]').forEach(b=>b.onclick=async()=>{if(b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='¿Seguro?';return}quitaPago(id,H[+b.dataset.qp]);if(await guardaCfg('Pago quitado. Esas horas vuelven a estar sin pagar.'))draw(o)});
     q('[data-mp]',()=>{mes=mesMas(mes,-1);draw(o)});q('[data-mn]',()=>{mes=mesMas(mes,1);draw(o)});
     o.querySelectorAll('[data-sel]').forEach(b=>b.onchange=()=>{b.checked?sel.add(b.dataset.sel):sel.delete(b.dataset.sel);draw(o)});
     o.querySelectorAll('[data-tg]').forEach(b=>b.onclick=e=>{e.preventDefault();const k=b.dataset.tg;if(!L.find(f=>f.k===k&&f.out))return;sel.has(k)?sel.delete(k):sel.add(k);draw(o)});
@@ -1056,9 +1206,9 @@ function copiaVieja(t){try{const a=document.createElement('textarea');a.value=t;
 function vCamareros(){const c=config(),F=fichajes(),hoyL=lunesDe(ymd(Date.now()));
   const act=c.camareros.filter(x=>x.activo!==false);
   const filas=act.map(x=>{const z=semRes(x.id,SEM,F),m=semana(x.id,SEM,F),o=z.ref,ex=z.e,d=dentro(x.id,F);
-    return `<button class="it" data-cam="${esc(x.id)}"><div class="sp"><div class="t">${esc(x.nm)} ${d?`<span class="pill p-ok">dentro desde ${hhmm(d.in)}</span>`:''}${accAj(x)?' <span class="pill p-mute">Productos y aparatos</span>':''}</div><div class="s">${hTxt(m)} trabajadas · ${hTxt(o)} ${inicioHorario(x.id)&&masDias(SEM,6)>=inicioHorario(x.id)?'en su horario':'ordinarias'} · ${eur(precioH(x.id))}/h</div></div><div class="n">${ex?`<span class="pill p-warn">+${hTxt(ex)} extra</span>`:'<span class="pill p-mute">sin extra</span>'}</div></button><div style="display:flex;gap:6px;justify-content:flex-end;margin:-2px 0 8px"><button class="btn sm" data-hor="${esc(x.id)}">Horario${(c.horario||[]).some(h=>h.p===x.id&&h.f>=ymd(Date.now()))?' ✓':''}</button><button class="btn sm" data-wh="${esc(x.id)}">Horas y resumen</button></div>`}).join('');
+    return `<button class="it" data-cam="${esc(x.id)}"><div class="sp"><div class="t">${esc(x.nm)} ${d?`<span class="pill p-ok">dentro desde ${hhmm(d.in)}</span>`:''}${accAj(x)?' <span class="pill p-mute">Productos y aparatos</span>':''}</div><div class="s">${hTxt(m)} trabajadas · ${hTxt(o)} ${inicioHorario(x.id)&&masDias(SEM,6)>=inicioHorario(x.id)?'en su horario':'ordinarias'} · ${eur(precioH(x.id))}/h</div></div><div class="n">${ex?`<span class="pill p-warn">+${hTxt(ex)} extra</span>`:'<span class="pill p-mute">sin extra</span>'}</div></button><div style="display:flex;gap:6px;justify-content:flex-end;margin:-2px 0 8px"><button class="btn sm" data-hor="${esc(x.id)}">Horario${(c.horario||[]).some(h=>h.p===x.id&&h.f>=ymd(Date.now()))?' ✓':''}</button><button class="btn sm" data-wh="${esc(x.id)}">Ficha</button></div>`}).join('');
   const mesF=ymd(Date.now()).slice(0,7);
-  const resM=act.map(x=>Object.assign({x},resumenMes(x.id,MES,F)));
+  const resM=act.map(x=>Object.assign({x},estadoMes(x.id,MES)));
   const olvidos=F.filter(f=>!f.out&&Date.now()-f.in>14*3600e3);
   const P=pendientes();
   return `${vRegsPend()}${P.length?`<section class="card" style="border-color:#D9A441"><h2>Horas por validar (${P.length})</h2><div class="list">${P.map(({f,cp,x,k})=>`<div class="it" style="cursor:default;flex-wrap:wrap"><div class="sp"><div class="t">${esc(nombre(f.p))} · ${cp==='in'?'entrada':'salida'} ${diaCorto(ymd(x.t))}</div>
@@ -1072,9 +1222,10 @@ function vCamareros(){const c=config(),F=fichajes(),hoyL=lunesDe(ymd(Date.now())
   <section class="card"><div class="nav"><button class="btn sm" id="sp" aria-label="Semana anterior">‹</button><b>Semana ${semTxt(SEM)}</b><button class="btn sm" id="sn" aria-label="Semana siguiente" ${SEM>=hoyL?'disabled':''}>›</button></div>
    <div class="list" style="margin-top:6px">${filas||'<p class="muted" style="margin:8px 0 0">No hay camareros. Añade uno abajo.</p>'}</div></section>
   <section class="card"><div class="nav"><button class="btn sm" id="mp" aria-label="Mes anterior">‹</button><b>${mesTxt(MES)}</b><button class="btn sm" id="mn" aria-label="Mes siguiente" ${MES>=mesF?'disabled':''}>›</button></div>
-   <table style="margin-top:10px"><thead><tr><th>Camarero</th><th class="r">Trabajadas</th><th class="r">Extra</th><th class="r">A pagar</th></tr></thead><tbody>${resM.map(r=>`<tr><td>${esc(r.x.nm)}</td><td class="r">${hTxt(r.tot)}</td><td class="r">${hTxt(r.extra)}</td><td class="r"><b>${eur(r.eur)}</b></td></tr>`).join('')||'<tr><td colspan="4" class="muted">—</td></tr>'}
-   ${resM.length>1?`<tr><td><b>Total</b></td><td class="r">${hTxt(resM.reduce((a,r)=>a+r.tot,0))}</td><td class="r">${hTxt(resM.reduce((a,r)=>a+r.extra,0))}</td><td class="r"><b>${eur(resM.reduce((a,r)=>a+r.eur,0))}</b></td></tr>`:''}</tbody></table>
-   <p class="muted" style="font-size:13px;margin:8px 0 0">Extra a ${eur(c.extra)}/h, o al precio de cada uno si se ha puesto en su ficha. Cada semana cuenta en el mes de su domingo.</p></section>
+   <div class="list" style="margin-top:8px">${resM.map(s=>`<button class="it" data-cam="${esc(s.x.id)}" style="flex-wrap:wrap;gap:6px"><div class="sp"><div class="t">${esc(s.x.nm)}</div><div class="s">${hTxt(s.tot)} trabajadas · ${hTxt(s.ordMin)} ordinarias · ${hTxt(s.extMin)} extra</div></div>
+     <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end;font-size:12.5px"><span>${s.nomina?'Nómina':'Ordinarias'}: ${estOrd(s)}</span><span>Extra: ${estExt(s)}</span></div></button>`).join('')||'<p class="muted" style="margin:0">—</p>'}</div>
+   ${(()=>{const fo=r2(resM.reduce((a,s)=>a+s.ordPend,0)),fe=r2(resM.reduce((a,s)=>a+s.extPendEur,0));return resM.length?`<p style="margin:10px 0 0"><b>Falta por pagar este mes:</b> ${fo+fe>0?`${eur(r2(fo+fe))} (ordinarias ${eur(fo)} · extra ${eur(fe)})`:'nada ✓'}</p>`:''})()}
+   <p class="muted" style="font-size:12.5px;margin:6px 0 0">Sale de los mismos registros que la ficha de cada uno: horas fichadas, días pagados, liquidaciones y pagos registrados. Cada semana cuenta en el mes de su domingo. Toca un nombre para ver el detalle.</p></section>
   <button class="btn" id="cnew">Añadir camarero</button>
   <section class="card" style="display:flex;flex-direction:column;gap:10px"><h2 style="margin:0">Espacio de los camareros</h2>
    <p class="muted" style="font-size:13px;margin:0">Lo que pongas aquí les sale en su móvil (<b>kiosko-topaz.vercel.app/panel/?camarero</b>, entran con su nombre y la clave del móvil que les pones al tocar su nombre › Cambiar). Cada uno ve solo lo suyo.</p>

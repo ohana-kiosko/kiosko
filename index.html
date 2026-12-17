@@ -457,10 +457,12 @@ Object.assign(COSTES_FACT,{refresco:.62,rf_zero:.62,rf_aqlim:.71,rf_aqnar:.71,rf
 /* 17 dic 2026: papelón de 60 g (unas 6 rodajas, lo dijo el dueño). Peso de las piezas ESTIMADO hasta mirar la etiqueta:
    caña de lomo 900 g a 23,00 € = 15 papelones (1,53); salchichón ibérico 450 g a 7,40 € = 7,5 papelones (0,99). */
 Object.assign(COSTES_FACT,{p_lomo:1.53,p_salchichon:.99});
+/* 17 dic 2026: cañas de La Rondeña, caja de 12 (lo dijo el dueño): crema 7,43 € = 0,62; chocolate 8,35 € = 0,70. */
+Object.assign(COSTES_FACT,{cana_crema:.62,cana_choco:.70});['cana_crema','cana_choco'].forEach(k=>{if(STOCK[k])STOCK[k].ped.cada=12});
 const COSTES_DIC26=['refresco','rf_zero','rf_aqlim','rf_aqnar','rf_fnar','rf_nestea','rf_tonica','energetica','gildas','p_chicharron','vino','aperitivo','santaana','m_ruffles','m_pelotazos','m_pandilla'];
 [['santaana',24],['m_ruffles',30]].forEach(([k,n])=>{if(STOCK[k]&&STOCK[k].ped)STOCK[k].ped.cada=n});
 Object.keys(COSTES_FACT).forEach(k=>{if(STOCK[k])STOCK[k].c=COSTES_FACT[k]});
-const STOCK0=JSON.parse(JSON.stringify(STOCK)),CATV=20;
+const STOCK0=JSON.parse(JSON.stringify(STOCK)),CATV=21;
 const canMake=m=>true;
 
 /* ---------- Imágenes de producto: estilo realista con volumen (sin marcas) ---------- */
@@ -2175,6 +2177,7 @@ function cargar(){let d;try{d=JSON.parse(localStorage.getItem(SK)||'null')}catch
   /* 23 nov 2026, facturas en papel: Bebidas Chipiona (barril 50 L 168,40; Heineken 0,0 caja 24 a 42,20; CO2 10 kg 39,25),
      Oli Castaño (taquitos de jamón 3,50 el paquete = 1 papelón) y Corbacho/Matutano (Santa Ana caja 24 a 1,00; Ruffles jamón caja 30 a 0,62). Sin IVA. */
   /* Hielos Villalba, factura 260682: saca de cubitos de 10 kg a 4,38 € sin IVA. El hielo pasa a contarse en kg (antes bolsas de 2 kg). */
+  if(!(d.CATV>=21))['cana_crema','cana_choco'].forEach(k=>{if(STOCK[k]){STOCK[k].c=COSTES_FACT[k];if(STOCK[k].ped)STOCK[k].ped.cada=12}});
   if(!(d.CATV>=20)){['p_lomo','p_salchichon'].forEach(k=>{if(STOCK[k])STOCK[k].c=COSTES_FACT[k]});
     [['p_lomo',/lomo/],['p_salchichon',/salchich/]].forEach(([k,re])=>{const x=MENU.find(m=>/^x/.test(m.id)&&re.test(norm(m.nm)));const sid=x&&x.r&&x.r[0]&&x.r[0][0];if(sid&&STOCK[sid]){STOCK[sid].c=COSTES_FACT[k];STOCK[sid].cr=1}})}
   /* 17 dic 2026: precios de las facturas de diciembre. También al producto que él tenga creado a mano con ese nombre. */

@@ -527,6 +527,57 @@ function datosBalance(mes){const {V,P,PP}=personalVsVentas();const dias=[];
 function cuentaBal(g,ratio,ratioIv){const neto=g.v/(1+IVAV),ivaC=g.v-neto;
   const r=g.sm>0?g.m/g.sm:ratio,ri=g.sm>0?g.iv/g.sm:ratioIv;const m=r==null?null:g.m+(g.v-g.sm)*r,ivs=ri==null?0:g.iv+(g.v-g.sm)*ri;
   const ant=m==null?null:neto-m-g.p,irpf=ant!=null&&ant>0?ant*IRPF:0;return {neto,ivaC,m,ivs,ant,irpf,queda:ant==null?null:ant-irpf,est:g.sm<g.v-.5}}
+/* ---------- Compras a proveedores frente a la mercancía vendida (dueño, 17 dic 2026) ----------
+   Lo comprado cada mes (base sin IVA de facturas, albaranes y abonos) frente a lo que costó lo vendido según el escandallo.
+   La diferencia es lo que se queda en el almacén o se pierde (mermas, invitaciones, roturas). t: 'm' mercancía, 'o' otros gastos
+   (menaje, limpieza, bricolaje…), que se enseñan aparte y NO se restan del balance. Las de diciembre 2026 vienen de las facturas
+   en papel y del registro de A3; las demás las añade el dueño aquí (se guardan en la configuración, lista «compras»). */
+const COMPRAS_FACT=[
+ ['cf_mk1201','2026-12-01','Makro','211-0092780',242.25,'m'],
+ ['cf_cc1204a','2026-12-04','Coca-Cola EP','nota 4539434386',189.03,'m'],['cf_cc1204b','2026-12-04','Coca-Cola EP','nota 4539435079',0.07,'m'],
+ ['cf_ca233800','2026-12-04','Distribuciones Castaño','albarán 233800/A',116.96,'m'],['cf_ri71771','2026-12-05','Mercado Rivera','71771',71.56,'m'],
+ ['cf_ca233808','2026-12-05','Distribuciones Castaño','albarán 233808/A',7.00,'m'],
+ ['cf_ca233821m','2026-12-07','Distribuciones Castaño','albarán 233821/A (queso)',27.28,'m'],['cf_ca233821o','2026-12-07','Distribuciones Castaño','albarán 233821/A (servilletas y papel)',19.55,'o'],
+ ['cf_gu118885','2026-12-10','Guadalete','albarán 2026-118885',91.59,'m'],
+ ['cf_pe68000335','2026-12-11','Corbacho (PepsiCo)','68000335',129.06,'m'],['cf_mu2609892','2026-12-11','Distribuciones Muñoz','2609892',27.92,'m'],
+ ['cf_cc1211a','2026-12-11','Coca-Cola EP','nota 4539585658 (abono)',-26.57,'m'],['cf_cc1211b','2026-12-11','Coca-Cola EP','nota 4539585660',85.87,'m'],
+ ['cf_ri71919','2026-12-11','Mercado Rivera','71919',41.58,'m'],['cf_cu260054728','2026-12-11','Cugadis','260054728',49.06,'m'],
+ ['cf_ca233874','2026-12-12','Distribuciones Castaño','albarán 233874/A',98.40,'m'],['cf_na974','2026-12-12','Droguería Narci','974/26',70.66,'o'],
+ ['cf_he0913383435','2026-12-15','Heineken','0913383435 (abono)',-180.00,'m'],['cf_lm381849','2026-12-15','Leroy Merlin','015-0012-381849',331.16,'o']
+].map(([id,f,pv,n,b,t])=>({id,f,pv,n,b,t,fijo:1}));
+function compras(){const c=config(),off=esObj(c.compraOff)?c.compraOff:{};return [...COMPRAS_FACT.filter(x=>!off[x.id]),...(Array.isArray(c.compras)?c.compras:[])]}
+let COMPRA_NUEVA=false;
+function vCompras(mes,c){const L=compras().filter(x=>String(x.f).slice(0,7)===mes).sort((a,b)=>a.f<b.f?-1:1);
+  const M=L.filter(x=>x.t!=='o'),O=L.filter(x=>x.t==='o'),sm=a=>a.reduce((s,x)=>s+(+x.b||0),0),cm=sm(M),co=sm(O);
+  const vend=c.m,dif=vend==null?null:cm-vend;
+  const PV={};M.forEach(x=>PV[x.pv]=(PV[x.pv]||0)+(+x.b||0));
+  const li=x=>`<li><div><b>${esc(x.pv)}</b><small>${esc(x.f.slice(8,10)+'/'+x.f.slice(5,7))} · ${esc(x.n||'')}</small></div><div style="display:flex;gap:8px;align-items:center"><b style="color:${x.b<0?'#1F9D5A':'inherit'}">${eur(r2(x.b))}</b><button class="btn sm" data-cqx="${esc(x.id)}" aria-label="Quitar ${esc(x.pv)} ${esc(x.n||'')}">✕</button></div></li>`;
+  const hoy=ymd(Date.now());
+  return `<section class="card"><h2>Compras vs. mercancía vendida <span class="muted" style="font-weight:400;font-size:13px">sin IVA</span></h2>
+   ${L.length?`<ul class="bl-ul">
+    <li><div><b>Mercancía comprada</b><small>Facturas, albaranes y abonos de proveedores</small></div><b>${eur(r2(cm))}</b></li>
+    <li><div><b>Mercancía vendida</b><small>Lo que costó lo vendido (escandallo)${c.est?' · parte estimada':''}</small></div><b>${vend==null?'—':eur(r2(vend))}</b></li>
+    <li class="bl-tot"><div>${dif==null?'Diferencia':dif>=0?'Queda en el almacén o se ha perdido':'Vendido de más'}<small style="display:block;font-weight:400">${dif==null?'Aún no hay datos de mercancía vendida':dif>=0?'Género que aún tienes, mermas, invitaciones o roturas':'Viene del género de antes o falta alguna factura de este mes'}</small></div><b>${dif==null?'—':eur(r2(Math.abs(dif)))}</b></li></ul>
+    ${cm>0&&vend!=null?`<p class="muted" style="margin:6px 0 0;font-size:13px">Has vendido el <b>${Math.round(vend/cm*100)} %</b> de lo que has comprado este mes.</p>`:''}
+    ${Object.keys(PV).length?`<p class="bl-g">Por proveedor</p><ul class="bl-ul">${Object.entries(PV).sort((a,b)=>b[1]-a[1]).map(([p,v])=>`<li><div>${esc(p)}</div><b>${eur(r2(v))}</b></li>`).join('')}</ul>`:''}
+    <details style="margin-top:8px"><summary style="cursor:pointer">Ver las ${L.length} compras del mes</summary><ul class="bl-ul">${M.map(li).join('')}</ul>
+     ${O.length?`<p class="bl-g">Otros gastos (no son mercancía; no se restan del balance) · ${eur(r2(co))}</p><ul class="bl-ul">${O.map(li).join('')}</ul>`:''}</details>`
+   :'<p class="muted" style="margin:0">Este mes no hay compras apuntadas.</p>'}
+   ${COMPRA_NUEVA?`<div style="margin-top:12px;display:grid;gap:8px">
+     <label class="f">Fecha<input class="inp" id="cqf" type="date" value="${mes===hoy.slice(0,7)?hoy:mes+'-01'}"></label>
+     <label class="f">Proveedor<input class="inp" id="cqp" maxlength="60" placeholder="Makro, Coca-Cola, Castaño…"></label>
+     <label class="f">Nº de factura o albarán<input class="inp" id="cqn" maxlength="40"></label>
+     <label class="f">Importe sin IVA (en negativo si es un abono)<input class="inp" id="cqb" type="number" step="0.01" inputmode="decimal"></label>
+     <label class="f">Tipo<select class="inp" id="cqt"><option value="m">Mercancía para vender</option><option value="o">Otro gasto (menaje, limpieza, bricolaje…)</option></select></label>
+     <div class="row"><button class="btn pri" id="cqg">Guardar compra</button><button class="btn" id="cqc">Cancelar</button></div></div>`
+   :`<button class="btn sm" id="cqa" style="margin-top:10px">+ Añadir compra</button>`}</section>`}
+function aCompras(){if($('#cqa'))$('#cqa').onclick=()=>{COMPRA_NUEVA=true;pinta()};if($('#cqc'))$('#cqc').onclick=()=>{COMPRA_NUEVA=false;pinta()};
+  if($('#cqg'))$('#cqg').onclick=()=>{const f=$('#cqf').value,pv=$('#cqp').value.trim(),n=$('#cqn').value.trim(),b=parseFloat(String($('#cqb').value).replace(',','.')),t=$('#cqt').value==='o'?'o':'m';
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(f)||!pv||!isFinite(b)){toast('Pon la fecha, el proveedor y el importe.');return}
+    const c=config();if(!Array.isArray(c.compras))c.compras=[];c.compras.push({id:'cq'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),f,pv,n,b:r2(b),t});
+    COMPRA_NUEVA=false;guardaCfg('Compra guardada.')};
+  $$('[data-cqx]').forEach(b=>b.onclick=()=>{const id=b.dataset.cqx,c=config(),x=compras().find(y=>y.id===id);if(!x||!confirm('¿Quitar '+x.pv+' '+(x.n||'')+' ('+eur(r2(x.b))+')?'))return;
+    if(x.fijo){if(!esObj(c.compraOff))c.compraOff={};c.compraOff[id]=1}else c.compras=(c.compras||[]).filter(y=>y.id!==id);guardaCfg('Compra quitada.')})}
 function vBalanceMes(){const hoyM=ymd(Date.now()).slice(0,7);const mes=BMES&&BMES<=hoyM?BMES:hoyM;
   const {G,per,porDia}=datosBalance(mes);
   if(!G.v&&!G.p)return `<section class="card"><div class="bl-mes"><button class="btn sm" data-bm="-1" aria-label="Mes anterior">‹</button><b>${esc(mesTxt(mes))}</b><button class="btn sm" data-bm="1" aria-label="Mes siguiente" ${mes>=hoyM?'disabled':''}>›</button></div><p class="muted" style="text-align:center;margin:14px 0 6px">Este mes no hay cajas ni fichajes.</p></section>`;
@@ -560,8 +611,9 @@ function vBalanceMes(){const hoyM=ymd(Date.now()).slice(0,7);const mes=BMES&&BME
   ${prods.length?`<section class="card"><h2>Lo que más deja</h2><ul class="bl-ul">${prods.slice(0,10).map(prodLi).join('')}</ul>
    ${peores.length?`<p class="bl-g">Lo que menos deja (margen por debajo del 50 %)</p><ul class="bl-ul">${peores.map(prodLi).join('')}</ul>`:''}</section>`:''}
   ${porDia.length?`<section class="card"><h2>Cada día</h2><ul class="bl-ul">${porDia.map(({d,g})=>{const x=cuentaBal(g,RR,RI);return `<li><div><b>${esc(diaCorto(d))}</b><small>Entra ${eur(r2(g.v))} · personal ${eur(r2(g.p))}</small></div><b style="color:${x.queda==null?'var(--muted)':x.queda<0?'#C0392B':'#1F9D5A'}">${x.queda==null?'—':eur(r2(x.queda))}</b></li>`}).join('')}</ul></section>`:''}
+  ${vCompras(mes,c)}
   <p class="muted" style="font-size:12.5px;margin:4px 4px 16px">Mercancía: escandallo de la tablet con los precios de factura; las cajas cerradas antes del 23 nov se estiman con el mismo % que las demás. No incluye alquiler, luz, gestoría ni otros gastos fijos.</p>`}
-function aBalanceMes(){$$('[data-bm]').forEach(b=>b.onclick=()=>{const hoyM=ymd(Date.now()).slice(0,7);const cur=BMES&&BMES<=hoyM?BMES:hoyM;const x=new Date(cur+'-15T12:00:00');x.setMonth(x.getMonth()+(+b.dataset.bm));const m=ymd(x).slice(0,7);BMES=m>=hoyM?'':m;lsP('ohp-bmes',BMES);pinta();scrollTo(0,0)})}
+function aBalanceMes(){aCompras();$$('[data-bm]').forEach(b=>b.onclick=()=>{const hoyM=ymd(Date.now()).slice(0,7);const cur=BMES&&BMES<=hoyM?BMES:hoyM;const x=new Date(cur+'-15T12:00:00');x.setMonth(x.getMonth()+(+b.dataset.bm));const m=ymd(x).slice(0,7);BMES=m>=hoyM?'':m;lsP('ohp-bmes',BMES);pinta();scrollTo(0,0)})}
 /* ================= Calendario de días (dueño, 8 dic 2026) =================
    «Algo sencillo: los camareros que hubo cada día y la caja; si fue un día fuerte, normal o flojo (con un color); si era puente,
    fiesta o Semana Santa; cómo estuvo el tiempo. Un calendario de 2026 y 2027 ya hecho con las fiestas, y con eso hacerme una

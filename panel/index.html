@@ -1075,6 +1075,9 @@ function rangoTxt(a,b){const A=new Date(a+'T12:00:00'),B=new Date(b+'T12:00:00')
    corregir cada día, y el resumen de los días que yo seleccione: ordinarias, extras y lo que le tengo que pagar, rápido para copiar
    y mandar por WhatsApp»). Las extra se cuentan por semana (lunes a domingo): dentro de cada semana, las primeras horas hasta las de
    contrato son ordinarias y lo que pasa de ahí es extra, en orden de día y hora. Así cada día sabe cuántas de sus horas son extra. */
+/* 18 dic 2026 (dueño): vuelve la regla de las horas ordinarias por semana. El horario es solo para saber cuándo tiene que venir.
+   En cada semana (lunes a domingo) las primeras «Horas ordinarias por semana» que ficha son ordinarias y el resto, extra.
+   Antes (8–17 dic): ordinarias = dentro de su horario; */
 /* Ordinarias = lo que cae dentro de su horario; lo de fuera, extra (dueño, 8 dic 2026: «las horas ordinarias son las que están en su
    horario y las que están fuera son extras, fin»). Sin tope semanal: si trabaja un día que no tiene turno, todo es extra. Para los
    días anteriores al primer turno que se le puso en «Horario» se sigue con la regla de antes (las primeras X h de la semana). */
@@ -1083,12 +1086,11 @@ function inicioHorario(id){const T=turnosDe(id);return T.length?T.map(h=>h.f).so
 function minPrev(id,desde,hasta){return turnosDe(id).filter(h=>h.f>=desde&&h.f<=hasta).reduce((a,h)=>a+minHM(h.d,h.h),0)}
 function enTurno(T,f){const d=ymd(f.in),dA=masDias(d,-1);let ms=0;T.filter(h=>h.f===d||h.f===dA).forEach(h=>{const a=new Date(h.f+'T'+h.d+':00').getTime(),b=a+minHM(h.d,h.h)*60000;ms+=Math.max(0,Math.min(f.out,b)-Math.max(f.in,a))});return Math.round(ms/60000)}
 function reparto(id){const x=camDe(id),uso={},r={},T=turnosDe(id),ini=inicioHorario(id);fichajes().filter(f=>f.p===id&&f.out).sort((a,b)=>a.in-b.in).forEach(f=>{const m=minDe(f);
-  if(ini&&ymd(f.in)>=ini){const o=Math.min(m,enTurno(T,f));r[f.k]={m,o,e:m-o,h:1};return}
   const l=lunesDe(ymd(f.in)),lim=ordDe(x,l)*60,u=uso[l]||0,o=Math.max(0,Math.min(m,lim-u));uso[l]=u+m;r[f.k]={m,o,e:m-o}});return r}
 /* Resumen de una semana con la regla de arriba: trabajadas, ordinarias (dentro de horario) y extra. «ref» es lo que se enseña como
    «ordinarias» de referencia: las horas de su horario esa semana (o las ordinarias fijas si esa semana aún no tenía horario). */
 function semRes(id,lunes,F){const fin=masDias(lunes,6),R=reparto(id);let m=0,o=0,e=0;(F||fichajes()).filter(f=>f.p===id&&f.out&&ymd(f.in)>=lunes&&ymd(f.in)<=fin).forEach(f=>{const x=R[f.k];if(x){m+=x.m;o+=x.o;e+=x.e}});
-  const ini=inicioHorario(id),ref=ini&&fin>=ini?minPrev(id,lunes,fin):ordDe(camDe(id),lunes)*60;return {m,o,e,ref}}
+  const ref=ordDe(camDe(id),lunes)*60;return {m,o,e,ref}}
 /* Texto para el camarero: corto y con los totales en negrita de WhatsApp (dueño, 23 nov 2026 17:03). */
 const diaCort=d=>may(new Date(d+'T12:00:00').toLocaleDateString('es-ES',{weekday:'short',day:'numeric'}).replace('.',''));
 function sumaPago(id,keys){const R=reparto(id);let m=0,o=0,e=0,eu=0;fichajes().filter(f=>f.p===id&&f.out&&keys.has(f.k)).forEach(f=>{const r=R[f.k];if(r){m+=r.m;o+=r.o;e+=r.e;eu+=r.e/60*precioH(id,ymd(f.in))}});return {m,o,e,eur:r2(eu)}}
@@ -1207,6 +1209,8 @@ function hojaHoras(id){const x=camDe(id);let mes=ymd(Date.now()).slice(0,7),abie
     const Pr=(x&&x.precios||[]).slice().sort((a,b)=>a.desde<b.desde?-1:1);
     o.firstChild.innerHTML=`<div class="row"><h3>${esc(x?x.nm:nombre(id))}</h3>${x?'<button class="btn sm" data-ed>Datos</button>':''}<button class="btn sm" data-x>Cerrar</button></div>
     <section class="card"><div class="row" style="align-items:center"><h2 style="margin:0">Horario</h2><span class="sp"></span><button class="btn sm pri" data-hor>Editar horario</button></div>
+     ${x?`<div class="row" style="align-items:flex-end;gap:8px;margin-top:10px"><label class="f" style="flex:1;margin:0">Horas ordinarias por semana<input class="inp" data-ordh type="number" min="0" max="60" step="0.5" inputmode="decimal" value="${ordDe(x,lunesDe(hoy))}"></label><button class="btn" data-ordok>Guardar</button></div>
+     <p class="muted" style="font-size:12.5px;margin:6px 0 0">Cada semana (lunes a domingo), las primeras ${ordDe(x,lunesDe(hoy))} h que ficha son ordinarias y lo que pase, horas extra. El horario de abajo es para saber cuándo tiene que venir.</p>`:''}
      <div class="list" style="margin-top:6px">${T.map(h=>`<div class="it" style="cursor:default"><div class="sp"><div class="t">${diaTxt(h.f)}</div>${h.nota?`<div class="s">${esc(h.nota)}</div>`:''}</div><div class="n"><b>${h.d}–${h.h}</b></div></div>`).join('')||'<p class="muted" style="margin:0">Sin turnos en las dos próximas semanas.</p>'}</div></section>
     <section class="card"><div class="nav"><button class="btn sm" data-mp aria-label="Mes anterior">‹</button><b>${mesTxt(mes)}</b><button class="btn sm" data-mn aria-label="Mes siguiente" ${mes>=hoyM?'disabled':''}>›</button></div>
      ${(()=>{const T=totM(S),Fp=faltaM(S);return T>0.005?`<p style="margin:10px 0 0;font-size:18px"><b>Pagado ${eur(r2(T-Fp))} de ${eur(T)}</b> ${Fp<0.01?okPill('pagado'):pendPill('falta '+eur(Fp))}</p>`:''})()}
@@ -1237,6 +1241,9 @@ function hojaHoras(id){const x=camDe(id);let mes=ymd(Date.now()).slice(0,7),abie
      ${H.length?`<ul class="bl-ul" style="margin-top:6px">${H.map((h,i)=>`<li><div>${esc(h.txt)}<small>${esc(diaCorto(ymd(h.at)))}${h.det?' · '+esc(h.det):''}</small></div><b>${eur(h.eur||0)}</b>${h.tipo!=='dias'?`<button class="btn sm" data-qp="${i}" style="margin-left:6px">Quitar</button>`:''}</li>`).join('')}</ul>`:'<p class="muted" style="margin:6px 0 0">Todavía no hay pagos.</p>'}</section>`;
     const q=(k,f)=>{const e=o.querySelector(k);if(e)e.onclick=f};
     q('[data-x]',()=>o.remove());q('[data-ed]',()=>{o.remove();editaCam(id)});q('[data-liq]',()=>liquidaExtra(id,()=>draw(o)));
+    q('[data-ordok]',()=>{const h=parseFloat(String(o.querySelector('[data-ordh]').value).replace(',','.'));if(isNaN(h)||h<0||h>60){toast('Pon las horas de la semana, de 0 a 60.');return}
+      const d=lunesDe(ymd(Date.now()));x.ord=(x.ord||[]).filter(v=>v.desde!==d);if(ordDe(x,d)!==h||!x.ord.length)x.ord.push({desde:d,h});x.ord.sort((a,b)=>a.desde<b.desde?-1:1);
+      guardaCfg('Guardado: '+String(h).replace('.',',')+' h ordinarias por semana desde esta semana.').then(()=>draw(o))});
     q('[data-hor]',()=>{editaHorario(id);const s=[...document.querySelectorAll('.sheet')].pop();if(s){const ob=new MutationObserver(()=>{if(!document.body.contains(s)){ob.disconnect();draw(o)}});ob.observe(document.body,{childList:true})}});
     q('[data-rp]',()=>registraPago(id,()=>draw(o)));
     const dt=o.querySelector('[data-det]');if(dt)dt.ontoggle=()=>{abierto=dt.open};
@@ -1322,7 +1329,7 @@ function editaCam(id){const c=config();const x=id?camDe(id):null;const hoyL=lune
   hoja(`<div class="row"><h3>${x?'Cambiar '+esc(x.nm):'Nuevo camarero'}</h3><button class="btn sm" data-x>Cancelar</button></div>
   <section class="card" style="display:flex;flex-direction:column;gap:12px"><label class="f">Nombre<input class="inp" id="en" maxlength="40" value="${x?esc(x.nm):''}" required></label>
    <label class="f">Nómina: lo que le pagas al mes (€)<input class="inp" id="enm" type="text" inputmode="decimal" placeholder="750" value="${x&&x.nom?x.nom:''}"></label>
-   <p class="muted" style="font-size:12.5px;margin:-6px 0 0">Es lo que cobra por las horas de su horario. Lo que trabaje fuera de su horario son horas extra y se pagan aparte.</p>
+   <p class="muted" style="font-size:12.5px;margin:-6px 0 0">Es lo que cobra por sus horas ordinarias de la semana. Lo que pase de ellas son horas extra y se pagan aparte.</p>
    <label class="f">Coste empresa al mes (€, el de la nómina)<input class="inp" id="ec" type="text" inputmode="decimal" placeholder="1109.32" value="${x&&x.cmes?x.cmes:''}"></label>
    <p class="muted" style="font-size:12.5px;margin:-6px 0 0">Es el «COSTE EMPRESA» de abajo de la nómina: sueldo más la seguridad social de la empresa. ${x&&x.cmes?'Su hora ordinaria sale a <b>'+eur(r2(x.cmes/(ordDe(x,lunesDe(ymd(Date.now())))*52/12)))+'</b>. ':''}Las horas extra van aparte, sin seguridad social.</p>
    <div class="row" style="align-items:flex-end;gap:8px"><label class="f" style="flex:1">Precio de su hora (€)<input class="inp" id="eph" type="text" inputmode="decimal" value="${String(precioH(x&&x.id)).replace('.',',')}" style="font-size:20px;font-weight:700"></label>

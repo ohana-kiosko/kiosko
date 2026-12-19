@@ -2094,7 +2094,8 @@ function datosVivo(){
     retiradas:(CAJA&&CAJA.abierta&&CAJA.retiradas)||[],mg:(()=>{try{return margenDe(SALES)}catch(e){return null}})(),pedidos:ped,provs:provs().map(p=>({nm:p.nm,tel:p.tel||''}))}}
 async function subeVivo(forzar){if(!PANEL||vivoSub||navigator.onLine===false)return;
   let d;try{d=datosVivo()}catch(e){return}const h=JSON.stringify(Object.assign({},d,{t:0}));
-  if(h===vivoHash&&!forzar)return;if(!forzar&&Date.now()-vivoUlt<vivoCada())return;
+  /* 19 dic 2026 (dueño: «quiero que mande datos en directo»): con Redis, aunque no cambie nada, manda señal cada 2 min para que el móvil vea que la tablet sigue conectada. */
+  if(h===vivoHash&&!forzar&&!(VIVO_MODO==='redis'&&Date.now()-vivoUlt>120e3))return;if(!forzar&&Date.now()-vivoUlt<vivoCada())return;
   vivoSub=true;try{const r=await panelApi('POST','vivo',{datos:d});vivoHash=h;vivoUlt=Date.now();
     if(r.modo&&r.modo!==VIVO_MODO){VIVO_MODO=r.modo;lsS('ohk-vivo-modo',r.modo)}
     if(VIVO_MODO!=='redis'){const c=vivoCupo();c.n++;lsS('ohk-vivo-n',c)}}catch(e){}finally{vivoSub=false}}
@@ -2251,7 +2252,7 @@ addEventListener('error',ev=>avisoError(ev.error||ev.message));
 const _render=render;render=function(){try{_render()}catch(e){console.error(e);try{sanea();_render()}catch(e2){avisoError(e2)}}guardar()};
 addEventListener('pagehide',guardar);
 /* Dueño, 20 nov 2026: guardar también cada 10 s y al salir de la app, para no perder nunca cuentas. */
-addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')guardar()});setInterval(guardar,10000);
+addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')guardar();else setTimeout(()=>subeVivo(true),1500)});setInterval(guardar,10000);
 nav();render();showLock();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 </script>

@@ -1284,7 +1284,7 @@ function vCamareros(){const c=config(),F=fichajes(),hoyL=lunesDe(ymd(Date.now())
    ${PERH==='mes'?`<div class="nav"><button class="btn sm" id="mp" aria-label="Mes anterior">‹</button><b>${mesTxt(MES)}</b><button class="btn sm" id="mn" aria-label="Mes siguiente" ${MES>=mesF?'disabled':''}>›</button></div>`
    :`<div class="nav"><button class="btn sm" id="sp" aria-label="Semana anterior">‹</button><b>Semana del ${diaCorto(SEM)} al ${diaCorto(masDias(SEM,6))}</b><button class="btn sm" id="sn" aria-label="Semana siguiente" ${SEM>=hoyL?'disabled':''}>›</button></div>`}
    <div class="list" style="margin-top:8px">${act.map(x=>{const d=dentro(x.id,F),ini=PERH==='mes'?MES+'-01':SEM,fin=PERH==='mes'?MES+'-31':masDias(SEM,6);
-     const z=PERH==='mes'?(e=>({m:e.tot,o:e.ordMin,e:e.extMin}))(estadoMes(x.id,MES)):semRes(x.id,SEM);
+     const EM=PERH==='mes'?estadoMes(x.id,MES):null,z=EM?{m:EM.tot,o:EM.ordMin,e:EM.extMin}:semRes(x.id,SEM);
      /* 20 dic 2026, dueño: «horario de X tal, horas ordinarias tantas, horas extra tantas, pagadas, no pagadas. Fin.» */
      const T=turnosDe(x.id).filter(h=>h.f>=ini&&h.f<=fin).sort((a,b)=>(a.f+a.d)<(b.f+b.d)?-1:1);
      const hor=T.length?T.map(h=>`${diaCorto(h.f)} ${h.d}–${h.h}`).join(' · '):'sin poner';
@@ -1296,12 +1296,15 @@ function vCamareros(){const c=config(),F=fichajes(),hoyL=lunesDe(ymd(Date.now())
        <dt>Horas trabajadas</dt><dd>${hTxt(z.m)}</dd>
        <dt>Horas ordinarias</dt><dd>${hTxt(z.o)}</dd>
        <dt>Horas extra</dt><dd><b>${hTxt(z.e)}</b></dd>
+       ${(()=>{const tot=EM?totM(EM):r2(z.e/60*precioH(x.id,SEM)),deb=EM?faltaM(EM):r2(pen/60*precioH(x.id,SEM)),pg=r2(Math.max(0,tot-deb));
+         return `<dt>Pagado</dt><dd>${eur(pg)}</dd><dt>Debes</dt><dd>${deb>0.005?`<b style="color:#B4540A">${eur(deb)}</b> <button class="btn sm pri" data-pagar="${esc(x.id)}">Pagar</button>`:`<b>0,00 €</b> ✓`}</dd>`})()}
       </dl>
       ${(()=>{const D=F.filter(f=>f.p===x.id&&ymd(f.in)>=ini&&ymd(f.in)<=fin).sort((a,b)=>a.in-b.in);
-        return `<div style="display:flex;flex-direction:column;gap:4px;margin-top:8px">${D.map(f=>`<button class="it" data-fe="${esc(f.k)}" style="padding:8px 10px;border:1px solid var(--line,#e5e0d8);border-radius:10px">
+        return `<details style="margin-top:6px"><summary style="cursor:pointer;font-weight:600">Ver días (${D.length})</summary><div style="display:flex;flex-direction:column;gap:4px;margin-top:8px">${D.map(f=>`<button class="it" data-fe="${esc(f.k)}" style="padding:8px 10px;border:1px solid var(--line,#e5e0d8);border-radius:10px">
           <div class="sp t" style="font-weight:600">${diaCorto(ymd(f.in))}</div><div class="n">${hhmm(f.in)} – ${f.out?hhmm(f.out):'<span style="color:#B4540A">sin salida</span>'}${f.out?` · ${hTxt(Math.round((f.out-f.in)/60e3))}`:''} ›</div></button>`).join('')}
-          <button class="btn sm" data-fadd="${esc(x.id)}" style="align-self:flex-start">+ Añadir día</button></div>`})()}</div>`}).join('')||'<p class="muted" style="margin:0">No hay camareros. Añade uno abajo.</p>'}</div>
-   <p class="muted" style="font-size:12.5px;margin:8px 0 0">Toca un día para cambiar la hora de entrada o salida. Toca el nombre para pagar las horas extra.</p></section>
+          <button class="btn sm" data-fadd="${esc(x.id)}" style="align-self:flex-start">+ Añadir día</button></div></details>`})()}</div>`}).join('')||'<p class="muted" style="margin:0">No hay camareros. Añade uno abajo.</p>'}</div>
+   ${PERH==='mes'?(()=>{const R=act.map(x=>estadoMes(x.id,MES)),T=r2(R.reduce((a,e)=>a+totM(e),0)),D=r2(R.reduce((a,e)=>a+faltaM(e),0));return T>0?`<p style="margin:12px 0 0;font-size:16px"><b>${mesTxt(MES)}:</b> pagado ${eur(r2(T-D))} · ${D>0.005?`<b style="color:#B4540A">debes ${eur(D)}</b>`:'no debes nada ✓'}</p>`:''})():''}
+   <p class="muted" style="font-size:12.5px;margin:8px 0 0">«Debes» son las horas extra sin pagar (el sueldo fijo va aparte). En «Ver días» puedes corregir horas o añadir un día.</p></section>
   <button class="btn" id="cnew">Añadir camarero</button>
   <section class="card" style="display:flex;flex-direction:column;gap:10px"><h2 style="margin:0">Espacio de los camareros</h2>
    <p class="muted" style="font-size:13px;margin:0">Lo que pongas aquí les sale en su móvil (<b>kiosko-topaz.vercel.app/panel/?camarero</b>, entran con su nombre y la clave del móvil que les pones al tocar su nombre › Cambiar). Cada uno ve solo lo suyo.</p>

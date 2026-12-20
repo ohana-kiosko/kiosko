@@ -620,7 +620,9 @@ function fichaCam(id){const draw=o=>{const c=config(),x=camDe(id),S=saldoExtra(i
      <dt><b>Pendientes</b></dt><dd><b style="font-size:20px;color:${S.saldo?'#B4540A':'inherit'}">${hm(S.saldo)}</b>${S.saldo?' · '+eur(S.eur):''}</dd></dl>
      ${S.saldo?'<button class="btn big" data-pagar style="width:100%;margin-top:10px;background:#1F9D5A;color:#fff;border-color:#1F9D5A">Pagar horas extra</button>':''}</section>
     <section class="card"><div class="row" style="align-items:center"><h2 style="margin:0">Horario</h2><span class="sp"></span><button class="btn sm" data-vac>Vacaciones</button><button class="btn sm pri" data-hsem>Cambiar</button></div>
-     <p style="margin:8px 0 0;font-size:14px"><b>Fijo${v&&v.desde>hoy?' desde el '+esc(diaCorto(v.desde)):''}:</b> ${v?['1','2','3','4','5','6','7'].map((k,i)=>DSEMC[i]+' '+tTxt((v.dias||{})[k])).join(' · '):'sin horario fijo todavía'}</p>
+     <div style="margin:8px 0 0;font-size:14.5px">${v?`<b>${v.desde>hoy?'Desde el '+esc(diaTxt(v.desde).toLowerCase())+', todas las semanas:':'Todas las semanas:'}</b>
+      ${['1','2','3','4','5','6','7'].filter(k=>((v.dias||{})[k]||[]).length).map(k=>`<div>${DSEM[+k-1]}: ${tTxt(v.dias[k])}</div>`).join('')||'<div>Ningún día</div>'}
+      <div class="muted">El resto de días, libre.</div>`:'<span class="muted">Sin horario fijo todavía. Pulsa «Cambiar» y elige «Horario fijo».</span>'}</div>
      <div class="nav" style="margin-top:10px"><button class="btn sm" data-fm="-1" aria-label="Mes anterior">‹</button><b>${mesTxt(FMES)}</b><button class="btn sm" data-fm="1" aria-label="Mes siguiente" ${FMES>=mesMas(hoyM,2)?'disabled':''}>›</button></div>
      <div style="margin-top:6px">${calMes(FMES,[id],true)}</div><p class="muted" style="font-size:12.5px;margin:6px 0 0">Toca un día para cambiarlo: solo ese día, solo esa semana o el fijo desde ese día.</p></section>
     <section class="card"><div class="row" style="align-items:center"><h2 style="margin:0">Horas de ${esc(mesTxt(FMES))}</h2></div>

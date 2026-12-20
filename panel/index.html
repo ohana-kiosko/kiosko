@@ -1264,6 +1264,7 @@ function hojaHoras(id){const x=camDe(id);let mes=ymd(Date.now()).slice(0,7),abie
 function copiaVieja(t){try{const a=document.createElement('textarea');a.value=t;a.setAttribute('readonly','');a.style.position='fixed';a.style.opacity='0';document.body.appendChild(a);a.select();const r=document.execCommand('copy');a.remove();if(!r)toast('No se pudo copiar: mantén pulsado el texto y copia.');return r}catch(e){toast('No se pudo copiar: mantén pulsado el texto y copia.');return false}}
 
 /* Camareros */
+let PERH=(()=>{try{return localStorage.getItem('ohp-perh')||'mes'}catch(e){return 'mes'}})();
 function vCamareros(){const c=config(),F=fichajes(),hoyL=lunesDe(ymd(Date.now()));
   const act=c.camareros.filter(x=>x.activo!==false);
   const filas='';
@@ -1279,21 +1280,24 @@ function vCamareros(){const c=config(),F=fichajes(),hoyL=lunesDe(ymd(Date.now())
   ${huerfanos().length?`<section class="card" style="border-color:#D9A441"><h2>Fichajes sin dueño</h2><p class="muted" style="font-size:13px;margin:0 0 8px">Son de la tablet con un nombre que no está en tu lista (de antes de dar de alta a los camareros aquí). Di de quién son y cuentan en sus horas.</p>
    ${huerfanos().map(([id,n])=>`<div class="row" style="margin:6px 0"><div class="sp"><b>${esc(nombre(id))}</b> <span class="muted">· ${n} ${n===1?'fichaje':'fichajes'}</span></div><select class="inp" data-alias="${esc(id)}" style="max-width:52%"><option value="">¿De quién es?</option>${c.camareros.map(z=>`<option value="${esc(z.id)}">${esc(z.nm)}</option>`).join('')}<option value="-">No contar (administrador)</option></select></div>`).join('')}</section>`:''}
   ${olvidos.length?`<section class="card" style="border-color:#D9A441"><h2>Sin fichar la salida</h2><div class="list">${olvidos.map(f=>`<button class="it" data-olv="${esc(f.k)}"><div class="sp"><div class="t">${esc(nombre(f.p))} · ${diaCorto(ymd(f.in))}</div><div class="s">Entró a las ${hhmm(f.in)} y no fichó la salida</div></div><span class="pill p-warn">Corregir</span></button>`).join('')}</div></section>`:''}
-  <section class="card"><div class="nav"><button class="btn sm" id="sp" aria-label="Semana anterior">‹</button><b>Semana del ${diaCorto(SEM)} al ${diaCorto(masDias(SEM,6))}</b><button class="btn sm" id="sn" aria-label="Semana siguiente" ${SEM>=hoyL?'disabled':''}>›</button></div>
-   <div class="list" style="margin-top:8px">${act.map(x=>{const d=dentro(x.id,F),z=semRes(x.id,SEM),fin=masDias(SEM,6);
+  <section class="card"><div class="seg" role="group" style="display:flex;gap:6px;margin-bottom:8px"><button class="btn sm ${PERH==='mes'?'pri':''}" data-perh="mes">Mes</button><button class="btn sm ${PERH==='sem'?'pri':''}" data-perh="sem">Semana</button></div>
+   ${PERH==='mes'?`<div class="nav"><button class="btn sm" id="mp" aria-label="Mes anterior">‹</button><b>${mesTxt(MES)}</b><button class="btn sm" id="mn" aria-label="Mes siguiente" ${MES>=mesF?'disabled':''}>›</button></div>`
+   :`<div class="nav"><button class="btn sm" id="sp" aria-label="Semana anterior">‹</button><b>Semana del ${diaCorto(SEM)} al ${diaCorto(masDias(SEM,6))}</b><button class="btn sm" id="sn" aria-label="Semana siguiente" ${SEM>=hoyL?'disabled':''}>›</button></div>`}
+   <div class="list" style="margin-top:8px">${act.map(x=>{const d=dentro(x.id,F),ini=PERH==='mes'?MES+'-01':SEM,fin=PERH==='mes'?MES+'-31':masDias(SEM,6);
+     const z=PERH==='mes'?(e=>({m:e.tot,o:e.ordMin,e:e.extMin}))(estadoMes(x.id,MES)):semRes(x.id,SEM);
      /* 20 dic 2026, dueño: «horario de X tal, horas ordinarias tantas, horas extra tantas, pagadas, no pagadas. Fin.» */
-     const T=turnosDe(x.id).filter(h=>h.f>=SEM&&h.f<=fin).sort((a,b)=>(a.f+a.d)<(b.f+b.d)?-1:1);
+     const T=turnosDe(x.id).filter(h=>h.f>=ini&&h.f<=fin).sort((a,b)=>(a.f+a.d)<(b.f+b.d)?-1:1);
      const hor=T.length?T.map(h=>`${diaCorto(h.f)} ${h.d}–${h.h}`).join(' · '):'sin poner';
-     const pag=Math.min(z.e,F.filter(f=>f.p===x.id&&ymd(f.in)>=SEM&&ymd(f.in)<=fin).reduce((a,f)=>a+((c.pagado||{})[f.k]?+c.pagado[f.k].e||0:0),0)),pen=Math.max(0,z.e-pag);
+     const pag=Math.min(z.e,F.filter(f=>f.p===x.id&&ymd(f.in)>=ini&&ymd(f.in)<=fin).reduce((a,f)=>a+((c.pagado||{})[f.k]?+c.pagado[f.k].e||0:0),0)),pen=Math.max(0,z.e-pag);
      return `<div class="it" style="display:block;cursor:default;padding:12px 0;border-bottom:1px solid var(--line,#e5e0d8)">
       <div class="row" style="align-items:center;gap:8px"><button data-cam="${esc(x.id)}" style="all:unset;cursor:pointer;font-size:18px;font-weight:700">${esc(x.nm)}</button>${d?`<span class="pill p-ok">trabajando desde ${hhmm(d.in)}</span>`:''}<span class="sp"></span>
-       ${d?`<button class="btn sm pri" data-fsal="${esc(d.k)}">Fichar salida</button>`:SEM===hoyL?`<button class="btn sm" data-fent="${esc(x.id)}">Fichar entrada</button>`:''}</div>
+       ${d?`<button class="btn sm pri" data-fsal="${esc(d.k)}">Fichar salida</button>`:(PERH==='mes'?MES===mesF:SEM===hoyL)?`<button class="btn sm" data-fent="${esc(x.id)}">Fichar entrada</button>`:''}</div>
       <dl class="kv" style="margin-top:6px">
        <dt>Horas trabajadas</dt><dd>${hTxt(z.m)}</dd>
        <dt>Horas ordinarias</dt><dd>${hTxt(z.o)}</dd>
        <dt>Horas extra</dt><dd><b>${hTxt(z.e)}</b></dd>
       </dl>
-      ${(()=>{const D=F.filter(f=>f.p===x.id&&ymd(f.in)>=SEM&&ymd(f.in)<=fin).sort((a,b)=>a.in-b.in);
+      ${(()=>{const D=F.filter(f=>f.p===x.id&&ymd(f.in)>=ini&&ymd(f.in)<=fin).sort((a,b)=>a.in-b.in);
         return `<div style="display:flex;flex-direction:column;gap:4px;margin-top:8px">${D.map(f=>`<button class="it" data-fe="${esc(f.k)}" style="padding:8px 10px;border:1px solid var(--line,#e5e0d8);border-radius:10px">
           <div class="sp t" style="font-weight:600">${diaCorto(ymd(f.in))}</div><div class="n">${hhmm(f.in)} – ${f.out?hhmm(f.out):'<span style="color:#B4540A">sin salida</span>'}${f.out?` · ${hTxt(Math.round((f.out-f.in)/60e3))}`:''} ›</div></button>`).join('')}
           <button class="btn sm" data-fadd="${esc(x.id)}" style="align-self:flex-start">+ Añadir día</button></div>`})()}</div>`}).join('')||'<p class="muted" style="margin:0">No hay camareros. Añade uno abajo.</p>'}</div>
@@ -1308,6 +1312,8 @@ function vCamareros(){const c=config(),F=fichajes(),hoyL=lunesDe(ymd(Date.now())
 function huerfanos(){const c=config(),n={};((EST&&EST.fichajes)||[]).forEach(f=>{if(!camDe(f.p)&&!c.alias[f.p])n[f.p]=(n[f.p]||0)+1});return Object.entries(n)}
 function aCamareros(){$$('[data-olv]').forEach(b=>b.onclick=()=>{const f=fichajes().find(z=>z.k===b.dataset.olv);if(f)editaFichaje(f.p,f,()=>pinta())});
   $$('[data-alias]').forEach(sl=>sl.onchange=()=>{if(!sl.value)return;const c=config();c.alias[sl.dataset.alias]=sl.value;guardaCfg(sl.value==='-'?'Hecho: esos fichajes ya no cuentan.':'Hecho: ya cuentan en las horas de '+nombre(sl.value)+'.')});$$('[data-vk]').forEach(b=>b.onclick=()=>{const c=config();c.valida[b.dataset.vk]={st:b.dataset.st,por:'Isidro (móvil)',at:Date.now()};guardaCfg(b.dataset.st==='ok'?'Validada. La tablet lo recoge en menos de media hora.':'Rechazada: cuenta la hora a la que pulsó.')});
+  if($('#mp'))$('#mp').onclick=()=>{MES=mesMas(MES,-1);pinta()};if($('#mn'))$('#mn').onclick=()=>{MES=mesMas(MES,1);pinta()};
+  $$('[data-perh]').forEach(b=>b.onclick=()=>{PERH=b.dataset.perh;try{localStorage.setItem('ohp-perh',PERH)}catch(e){}pinta()});
   if($('#sp'))$('#sp').onclick=()=>{SEM=masDias(SEM,-7);pinta()};if($('#sn'))$('#sn').onclick=()=>{SEM=masDias(SEM,7);pinta()};
   $$('[data-cam]').forEach(b=>b.onclick=()=>hojaHoras(b.dataset.cam));
   $$('[data-wh]').forEach(b=>b.onclick=()=>hojaHoras(b.dataset.wh));

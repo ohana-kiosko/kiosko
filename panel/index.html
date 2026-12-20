@@ -1279,27 +1279,38 @@ function vCamareros(){const c=config(),F=fichajes(),hoyL=lunesDe(ymd(Date.now())
   ${huerfanos().length?`<section class="card" style="border-color:#D9A441"><h2>Fichajes sin dueño</h2><p class="muted" style="font-size:13px;margin:0 0 8px">Son de la tablet con un nombre que no está en tu lista (de antes de dar de alta a los camareros aquí). Di de quién son y cuentan en sus horas.</p>
    ${huerfanos().map(([id,n])=>`<div class="row" style="margin:6px 0"><div class="sp"><b>${esc(nombre(id))}</b> <span class="muted">· ${n} ${n===1?'fichaje':'fichajes'}</span></div><select class="inp" data-alias="${esc(id)}" style="max-width:52%"><option value="">¿De quién es?</option>${c.camareros.map(z=>`<option value="${esc(z.id)}">${esc(z.nm)}</option>`).join('')}<option value="-">No contar (administrador)</option></select></div>`).join('')}</section>`:''}
   ${olvidos.length?`<section class="card" style="border-color:#D9A441"><h2>Sin fichar la salida</h2><div class="list">${olvidos.map(f=>`<button class="it" data-olv="${esc(f.k)}"><div class="sp"><div class="t">${esc(nombre(f.p))} · ${diaCorto(ymd(f.in))}</div><div class="s">Entró a las ${hhmm(f.in)} y no fichó la salida</div></div><span class="pill p-warn">Corregir</span></button>`).join('')}</div></section>`:''}
-  <section class="card"><div class="nav"><button class="btn sm" id="mp" aria-label="Mes anterior">‹</button><b>${mesTxt(MES)}</b><button class="btn sm" id="mn" aria-label="Mes siguiente" ${MES>=mesF?'disabled':''}>›</button></div>
-   <div class="list" style="margin-top:8px">${resM.map(s=>{const x=s.x,d=dentro(x.id,F),T=totM(s),Fp=faltaM(s),Pg=r2(Math.max(0,T-Fp));
-     return `<button class="it" data-cam="${esc(x.id)}"><div class="sp"><div class="t">${esc(x.nm)} ${d?`<span class="pill p-ok">dentro desde ${hhmm(d.in)}</span>`:''}</div><div class="s">${s.nomina?`Sueldo fijo ${eur(s.ordEur)}/mes · `:''}${hTxt(s.tot)} trabajadas · extra a ${eur(precioH(x.id))}/h</div></div>
-     <div class="n" style="text-align:right">${T<0.01?'<span class="muted">nada que pagar</span>':`<div><b>${eur(Pg)}</b> de ${eur(T)}</div>${Fp<0.01?okPill('pagado'):pendPill('falta '+eur(Fp))}`}</div></button>
-     <div style="display:flex;gap:6px;justify-content:flex-end;margin:-2px 0 8px"><button class="btn sm" data-hor="${esc(x.id)}">Horario</button><button class="btn sm" data-wh="${esc(x.id)}">Ficha</button></div>`}).join('')||'<p class="muted" style="margin:0">No hay camareros. Añade uno abajo.</p>'}</div>
-   ${(()=>{const T=r2(resM.reduce((a,s)=>a+totM(s),0)),Fp=r2(resM.reduce((a,s)=>a+faltaM(s),0));return resM.length&&T>0?`<p style="margin:10px 0 0;font-size:16px"><b>Este mes:</b> pagado ${eur(r2(T-Fp))} de ${eur(T)}${Fp>0.005?` · <b>falta ${eur(Fp)}</b>`:' ✓'}</p>`:''})()}
-   <p class="muted" style="font-size:12.5px;margin:6px 0 0">Lo que le toca cobrar a cada uno este mes aparte de su sueldo fijo (horas extra y horas sin sueldo fijo) y lo que ya le has pagado. Toca un nombre para ver el detalle.</p></section>
+  <section class="card"><div class="nav"><button class="btn sm" id="sp" aria-label="Semana anterior">‹</button><b>Semana del ${diaCorto(SEM)} al ${diaCorto(masDias(SEM,6))}</b><button class="btn sm" id="sn" aria-label="Semana siguiente" ${SEM>=hoyL?'disabled':''}>›</button></div>
+   <div class="list" style="margin-top:8px">${act.map(x=>{const d=dentro(x.id,F),z=semRes(x.id,SEM),fin=masDias(SEM,6);
+     /* 20 dic 2026, dueño: «horario de X tal, horas ordinarias tantas, horas extra tantas, pagadas, no pagadas. Fin.» */
+     const T=turnosDe(x.id).filter(h=>h.f>=SEM&&h.f<=fin).sort((a,b)=>(a.f+a.d)<(b.f+b.d)?-1:1);
+     const hor=T.length?T.map(h=>`${diaCorto(h.f)} ${h.d}–${h.h}`).join(' · '):'sin poner';
+     const pag=Math.min(z.e,F.filter(f=>f.p===x.id&&ymd(f.in)>=SEM&&ymd(f.in)<=fin).reduce((a,f)=>a+((c.pagado||{})[f.k]?+c.pagado[f.k].e||0:0),0)),pen=Math.max(0,z.e-pag);
+     return `<div class="it" style="display:block;cursor:default;padding:12px 0;border-bottom:1px solid var(--line,#e5e0d8)">
+      <button data-cam="${esc(x.id)}" style="all:unset;cursor:pointer;font-size:18px;font-weight:700">${esc(x.nm)}</button> ${d?`<span class="pill p-ok">dentro desde ${hhmm(d.in)}</span>`:''}
+      <dl class="kv" style="margin-top:6px">
+       <dt>Horario</dt><dd><button data-hor="${esc(x.id)}" style="all:unset;cursor:pointer;text-decoration:underline">${hor}</button></dd>
+       <dt>Horas ordinarias</dt><dd>${hTxt(z.o)} <span class="muted">de ${ordDe(x,SEM)} h</span></dd>
+       <dt>Horas extra</dt><dd>${hTxt(z.e)}</dd>
+       <dt>Extra pagadas</dt><dd>${hTxt(pag)}</dd>
+       <dt>Extra sin pagar</dt><dd><b>${hTxt(pen)}${pen?' · '+eur(r2(pen/60*precioH(x.id,SEM))):''}</b></dd>
+      </dl></div>`}).join('')||'<p class="muted" style="margin:0">No hay camareros. Añade uno abajo.</p>'}</div>
+   ${(()=>{const L=act.map(x=>[x,extraPend(x.id)]).filter(([,X])=>X.min>0);return L.length?`<h3 style="margin:14px 0 6px">Sin pagar en total (todas las semanas)</h3>${L.map(([x,X])=>`<div class="row" style="margin:4px 0"><div class="sp">${esc(x.nm)}: <b>${hTxt(X.min)} · ${eur(X.eur)}</b></div><button class="btn sm pri" data-pagar="${esc(x.id)}">Pagar</button></div>`).join('')}`:'<p style="margin:12px 0 0">Todas las horas extra están pagadas ✓</p>'})()}
+   <p class="muted" style="font-size:12.5px;margin:8px 0 0">Toca el nombre para ver sus fichajes día a día o el horario para cambiarlo.</p></section>
   <button class="btn" id="cnew">Añadir camarero</button>
   <section class="card" style="display:flex;flex-direction:column;gap:10px"><h2 style="margin:0">Espacio de los camareros</h2>
    <p class="muted" style="font-size:13px;margin:0">Lo que pongas aquí les sale en su móvil (<b>kiosko-topaz.vercel.app/panel/?camarero</b>, entran con su nombre y la clave del móvil que les pones al tocar su nombre › Cambiar). Cada uno ve solo lo suyo.</p>
    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn pri" id="tnew">Publicar aviso o foto</button><button class="btn" id="xnew">Apuntar horas</button></div>
-   <p class="muted" style="font-size:12.5px;margin:0">Los horarios de cada uno: botón «Horario» junto a su nombre, arriba.</p></section>
+</section>
   ${vAvisos(AVISOS,true)}
   ${c.camareros.some(x=>x.activo===false)?`<section class="card"><h2>De baja</h2><div class="list">${c.camareros.filter(x=>x.activo===false).map(x=>`<button class="it" data-cam="${esc(x.id)}"><div class="sp t">${esc(x.nm)}</div><span class="pill p-mute">de baja</span></button>`).join('')}</div></section>`:''}`}
 function huerfanos(){const c=config(),n={};((EST&&EST.fichajes)||[]).forEach(f=>{if(!camDe(f.p)&&!c.alias[f.p])n[f.p]=(n[f.p]||0)+1});return Object.entries(n)}
 function aCamareros(){$$('[data-olv]').forEach(b=>b.onclick=()=>{const f=fichajes().find(z=>z.k===b.dataset.olv);if(f)editaFichaje(f.p,f,()=>pinta())});
   $$('[data-alias]').forEach(sl=>sl.onchange=()=>{if(!sl.value)return;const c=config();c.alias[sl.dataset.alias]=sl.value;guardaCfg(sl.value==='-'?'Hecho: esos fichajes ya no cuentan.':'Hecho: ya cuentan en las horas de '+nombre(sl.value)+'.')});$$('[data-vk]').forEach(b=>b.onclick=()=>{const c=config();c.valida[b.dataset.vk]={st:b.dataset.st,por:'Isidro (móvil)',at:Date.now()};guardaCfg(b.dataset.st==='ok'?'Validada. La tablet lo recoge en menos de media hora.':'Rechazada: cuenta la hora a la que pulsó.')});
-  $('#mp').onclick=()=>{MES=mesMas(MES,-1);pinta()};$('#mn').onclick=()=>{MES=mesMas(MES,1);pinta()};
+  if($('#sp'))$('#sp').onclick=()=>{SEM=masDias(SEM,-7);pinta()};if($('#sn'))$('#sn').onclick=()=>{SEM=masDias(SEM,7);pinta()};
   $$('[data-cam]').forEach(b=>b.onclick=()=>hojaHoras(b.dataset.cam));
   $$('[data-wh]').forEach(b=>b.onclick=()=>hojaHoras(b.dataset.wh));
   $$('[data-hor]').forEach(b=>b.onclick=()=>editaHorario(b.dataset.hor));
+  $$('[data-pagar]').forEach(b=>b.onclick=()=>liquidaExtra(b.dataset.pagar,()=>pinta()));
   $('#tnew').onclick=publicaAviso;$('#xnew').onclick=horasPorDir;activaAvisos();
   $$('[data-ab]').forEach(b=>b.onclick=async()=>{if(b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='¿Seguro? Toca otra vez';setTimeout(()=>{b.dataset.ok='';b.textContent='Quitar'},4000);return}
     try{await api('POST','borraAviso',{id:b.dataset.ab});AVISOS=AVISOS.filter(a=>a.id!==b.dataset.ab);toast('Quitado.');pinta()}catch(e){toast(e.message)}});

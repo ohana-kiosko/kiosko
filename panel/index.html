@@ -1286,13 +1286,18 @@ function vCamareros(){const c=config(),F=fichajes(),hoyL=lunesDe(ymd(Date.now())
      const hor=T.length?T.map(h=>`${diaCorto(h.f)} ${h.d}–${h.h}`).join(' · '):'sin poner';
      const pag=Math.min(z.e,F.filter(f=>f.p===x.id&&ymd(f.in)>=SEM&&ymd(f.in)<=fin).reduce((a,f)=>a+((c.pagado||{})[f.k]?+c.pagado[f.k].e||0:0),0)),pen=Math.max(0,z.e-pag);
      return `<div class="it" style="display:block;cursor:default;padding:12px 0;border-bottom:1px solid var(--line,#e5e0d8)">
-      <button data-cam="${esc(x.id)}" style="all:unset;cursor:pointer;font-size:18px;font-weight:700">${esc(x.nm)}</button> ${d?`<span class="pill p-ok">dentro desde ${hhmm(d.in)}</span>`:''}
+      <div class="row" style="align-items:center;gap:8px"><button data-cam="${esc(x.id)}" style="all:unset;cursor:pointer;font-size:18px;font-weight:700">${esc(x.nm)}</button>${d?`<span class="pill p-ok">trabajando desde ${hhmm(d.in)}</span>`:''}<span class="sp"></span>
+       ${d?`<button class="btn sm pri" data-fsal="${esc(d.k)}">Fichar salida</button>`:SEM===hoyL?`<button class="btn sm" data-fent="${esc(x.id)}">Fichar entrada</button>`:''}</div>
       <dl class="kv" style="margin-top:6px">
        <dt>Horas trabajadas</dt><dd>${hTxt(z.m)}</dd>
        <dt>Horas ordinarias</dt><dd>${hTxt(z.o)}</dd>
        <dt>Horas extra</dt><dd><b>${hTxt(z.e)}</b></dd>
-      </dl></div>`}).join('')||'<p class="muted" style="margin:0">No hay camareros. Añade uno abajo.</p>'}</div>
-   <p class="muted" style="font-size:12.5px;margin:8px 0 0">Toca el nombre para ver sus fichajes y pagar.</p></section>
+      </dl>
+      ${(()=>{const D=F.filter(f=>f.p===x.id&&ymd(f.in)>=SEM&&ymd(f.in)<=fin).sort((a,b)=>a.in-b.in);
+        return `<div style="display:flex;flex-direction:column;gap:4px;margin-top:8px">${D.map(f=>`<button class="it" data-fe="${esc(f.k)}" style="padding:8px 10px;border:1px solid var(--line,#e5e0d8);border-radius:10px">
+          <div class="sp t" style="font-weight:600">${diaCorto(ymd(f.in))}</div><div class="n">${hhmm(f.in)} – ${f.out?hhmm(f.out):'<span style="color:#B4540A">sin salida</span>'}${f.out?` · ${hTxt(Math.round((f.out-f.in)/60e3))}`:''} ›</div></button>`).join('')}
+          <button class="btn sm" data-fadd="${esc(x.id)}" style="align-self:flex-start">+ Añadir día</button></div>`})()}</div>`}).join('')||'<p class="muted" style="margin:0">No hay camareros. Añade uno abajo.</p>'}</div>
+   <p class="muted" style="font-size:12.5px;margin:8px 0 0">Toca un día para cambiar la hora de entrada o salida. Toca el nombre para pagar las horas extra.</p></section>
   <button class="btn" id="cnew">Añadir camarero</button>
   <section class="card" style="display:flex;flex-direction:column;gap:10px"><h2 style="margin:0">Espacio de los camareros</h2>
    <p class="muted" style="font-size:13px;margin:0">Lo que pongas aquí les sale en su móvil (<b>kiosko-topaz.vercel.app/panel/?camarero</b>, entran con su nombre y la clave del móvil que les pones al tocar su nombre › Cambiar). Cada uno ve solo lo suyo.</p>
@@ -1307,6 +1312,10 @@ function aCamareros(){$$('[data-olv]').forEach(b=>b.onclick=()=>{const f=fichaje
   $$('[data-cam]').forEach(b=>b.onclick=()=>hojaHoras(b.dataset.cam));
   $$('[data-wh]').forEach(b=>b.onclick=()=>hojaHoras(b.dataset.wh));
   $$('[data-hor]').forEach(b=>b.onclick=()=>editaHorario(b.dataset.hor));
+  $$('[data-fe]').forEach(b=>b.onclick=()=>{const f=fichajes().find(z=>z.k===b.dataset.fe);if(f)editaFichaje(f.p,f,()=>pinta())});
+  $$('[data-fsal]').forEach(b=>b.onclick=()=>{const f=fichajes().find(z=>z.k===b.dataset.fsal);if(f)editaFichaje(f.p,f,()=>pinta(),'salida')});
+  $$('[data-fent]').forEach(b=>b.onclick=()=>editaFichaje(b.dataset.fent,null,()=>pinta(),'entrada'));
+  $$('[data-fadd]').forEach(b=>b.onclick=()=>editaFichaje(b.dataset.fadd,null,()=>pinta()));
   $$('[data-pagar]').forEach(b=>b.onclick=()=>liquidaExtra(b.dataset.pagar,()=>pinta()));
   $('#tnew').onclick=publicaAviso;$('#xnew').onclick=horasPorDir;activaAvisos();
   $$('[data-ab]').forEach(b=>b.onclick=async()=>{if(b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='¿Seguro? Toca otra vez';setTimeout(()=>{b.dataset.ok='';b.textContent='Quitar'},4000);return}
@@ -1363,10 +1372,10 @@ function editaCam(id){const c=config();const x=id?camDe(id):null;const hoyL=lune
       cierra();guardaCfg()};
     const eb=o.querySelector('#eb');if(eb)eb.onclick=()=>{x.activo=x.activo===false;cierra();guardaCfg(x.activo?'Dado de alta.':'Dado de baja. Ya no sale en la tablet.')}})}
 const aHora=(d,t)=>{if(!d||!t)return null;const v=new Date(d+'T'+t+':00').getTime();return isNaN(v)?null:v};
-function editaFichaje(id,f,despues){const c=config();if(f&&c.pagado[f.k]){toast('Ese día ya está pagado. Quita «Pagado» para cambiarlo.');return}const d0=f?ymd(f.in):ymd(Date.now());
-  hoja(`<div class="row"><h3>${f?'Corregir fichaje':'Añadir fichaje'} · ${esc(nombre(id))}</h3><button class="btn sm" data-x>Cancelar</button></div>
+function editaFichaje(id,f,despues,ahora){const c=config();if(f&&c.pagado[f.k]){toast('Ese día ya está pagado. Quita «Pagado» para cambiarlo.');return}const d0=f?ymd(f.in):ymd(Date.now());
+  hoja(`<div class="row"><h3>${ahora==='salida'?'Fichar salida':ahora==='entrada'?'Fichar entrada':f?'Cambiar fichaje':'Añadir día'} · ${esc(nombre(id))}</h3><button class="btn sm" data-x>Cancelar</button></div>
   <section class="card" style="display:flex;flex-direction:column;gap:12px"><label class="f">Día<input class="inp" id="fd" type="date" value="${d0}"></label>
-   <div class="row"><label class="f">Entrada<input class="inp" id="fe" type="time" value="${f?hhmm(f.in):''}"></label><label class="f">Salida<input class="inp" id="fs" type="time" value="${f&&f.out?hhmm(f.out):''}"></label></div>
+   <div class="row"><label class="f">Entrada<input class="inp" id="fe" type="time" value="${f?hhmm(f.in):ahora==='entrada'?hhmm(Date.now()):''}"></label><label class="f">Salida<input class="inp" id="fs" type="time" value="${f&&f.out?hhmm(f.out):ahora==='salida'?hhmm(Date.now()):''}"></label></div>
    <p class="muted" style="font-size:13px;margin:0">Si la salida es antes que la entrada, cuenta como del día siguiente (turno de noche). La tablet lo recoge en menos de media hora (allí queda apuntada también la hora original).</p>
    <div id="fm" role="alert"></div><button class="btn pri" id="fg">Guardar</button>${f?'<button class="btn bad" id="fb">Borrar este fichaje</button>':''}</section>`,(o,cierra)=>{
     o.querySelector('#fg').onclick=()=>{const d=o.querySelector('#fd').value,e=aHora(d,o.querySelector('#fe').value);let s=aHora(d,o.querySelector('#fs').value);

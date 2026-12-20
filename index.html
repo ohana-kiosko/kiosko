@@ -2111,7 +2111,7 @@ async function subePanel(){if(!PANEL||subiendo||navigator.onLine===false)return;
   catch(e){panelMsg=e.message}finally{subiendo=false}}
 function encola(id,tipo,t){marcaPanel(true)}
 const lunesK=d=>{const x=new Date(d+'T12:00:00');x.setDate(x.getDate()-(x.getDay()+6)%7);return x.toLocaleDateString('sv-SE')};
-function ordCfg(c,l){const v=((c&&c.ord)||[]).filter(o=>o.desde<=l).sort((p,q)=>p.desde<q.desde?-1:1).pop();return v?+v.h:20}
+function ordCfg(c,l){const ex=c&&CFG&&CFG.ordSem&&CFG.ordSem[c.id+'|'+l];if(ex!=null)return +ex;const v=((c&&c.ord)||[]).filter(o=>o.desde<=l).sort((p,q)=>p.desde<q.desde?-1:1).pop();return v?+v.h:20}
 function aplicaConfig(){if(!CFG||!Array.isArray(CFG.camareros)||!CFG.camareros.length)return false;const adm=STAFF.filter(x=>x.rol==='admin'),l=lunesK(hoyK());
   STAFF.splice(0,STAFF.length,...adm,...CFG.camareros.filter(c=>c&&c.id&&c.activo!==false).map(c=>({id:c.id,nm:c.nm,rol:'trabajador',puesto:'Camarero',eh:0,ord:ordCfg(c,l),acc:accDe(c)})));return true}
 /* Camareros que había traído la web de la escuela (solo nombres), hasta que el dueño los ponga en el panel. */

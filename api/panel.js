@@ -187,14 +187,19 @@ function datosDe(id, estado, config, regs, tablon) {
   const yo = (c.camareros || []).find(x => x && x.id === id) || null;
   const filtra = o => Object.fromEntries(Object.entries(o || {}).filter(([k]) => suyo(delCam(k))));
   return {
-    yo: yo ? { id: yo.id, nm: yo.nm, ord: yo.ord || [], activo: yo.activo !== false } : null,
+    // 20 dic 2026: horario de todos (solo nombres y turnos, nada de dinero ni fichajes de los demás) y su sueldo.
+    yo: yo ? { id: yo.id, nm: yo.nm, ord: yo.ord || [], activo: yo.activo !== false, nom: yo.nom || null,
+      todos: (c.camareros || []).filter(x => x && x.id && x.activo !== false).map(x => ({ id: x.id, nm: x.nm })) } : null,
     estado: { fichajes: ((estado && estado.fichajes) || []).filter(f => f && suyo(f.p)), recibido: estado && estado.recibido },
     config: {
-      camareros: yo ? [{ id: yo.id, nm: yo.nm, ord: yo.ord || [], activo: yo.activo !== false }] : [],
+      camareros: yo ? [{ id: yo.id, nm: yo.nm, ord: yo.ord || [], activo: yo.activo !== false, nom: yo.nom || null, precios: yo.precios || [] }] : [],
+      extra: c.extra, ordSem: filtra(c.ordSem), pagosX: (c.pagosX || []).filter(x => x && x.p === id), compens: (c.compens || []).filter(x => x && x.p === id),
+      fichLog: (c.fichLog || []).filter(x => x && x.p === id).slice(-200),
+      horFijo: c.horFijo || {}, horDia: c.horDia || {}, vac: c.vac || [],
       fix: filtra(c.fix), valida: filtra(c.valida), pagado: filtra(c.pagado),
       alias: Object.fromEntries(Object.entries(al).filter(([, v]) => v === id)),
       nuevos: (c.nuevos || []).filter(n => n && n.p === id),
-      horario: (c.horario || []).filter(h => h && h.p === id),
+      horario: c.horario || [],
       // Pedidos (14 dic 2026): lo mismo que ve Dirección en Pedidos, para que el camarero pueda pedir.
       provTel: c.provTel || {}, enviados: c.enviados || {}, pedAjuste: c.pedAjuste || {}, provProd: c.provProd || {}, pedPedido: c.pedPedido || {}, pedLlego: c.pedLlego || [],
     },

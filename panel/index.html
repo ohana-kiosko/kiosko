@@ -1246,6 +1246,27 @@ function apuntaFalta(){const PV=todosProvs();if(!PV.includes('Por definir'))PV.p
       if(!nm){e.textContent='Escribe el producto.';return}if(!q){e.textContent='Pon la cantidad: 1 caja, 2 botellas…';o.querySelector('#aq').focus();return}
       try{const r=await api('POST','pedido',{aj:{},pp:{},nueva:{nm,q,pv}});const c=config();c.pedNuevas=r.pedNuevas||[];c.pedAjuste=r.pedAjuste||c.pedAjuste;cierra();toast(`Apuntado: ${q} de ${nm}. Va en el pedido de ${pv}.`);pinta()}
       catch(x){e.textContent='No se pudo apuntar: '+x.message}}})}
+/* 24 dic 2026 (dueño): «en un pedido concreto… quiero poder modificar cosas del pedido… y quiero también poder eliminar un pedido». */
+function ajQ(k,q){const a=Object.assign({},(config().pedAjuste||{})[k]||{});delete a.t;delete a.por;a.q=q;return a}
+function modificaPed(pv){const L=lineasPed(pv).filter(r=>!r.fuera);
+  hoja(`<div class="row"><h3>Modificar pedido de ${esc(pv)}</h3><button class="btn sm" data-x>Cancelar</button></div>
+  <section class="card" style="display:flex;flex-direction:column;gap:12px">
+   ${L.map((r,i)=>`<div style="display:flex;gap:8px;align-items:flex-end;border-bottom:1px solid var(--line);padding-bottom:10px"><label class="f" style="flex:1 1 auto">${esc(r.nm)}<input class="inp" data-mq="${i}" maxlength="80" value="${/sin cantidad|haga falta/i.test(r.q)?'':esc(r.q)}" placeholder="Cantidad"></label><button class="btn sm" data-mx="${i}" aria-pressed="false" style="min-height:44px">Quitar</button></div>`).join('')}
+   <div style="display:flex;flex-direction:column;gap:8px"><b style="font-size:14px">Añadir al pedido</b><input class="inp" id="mnm" maxlength="80" placeholder="Producto"><input class="inp" id="mnq" maxlength="80" placeholder="Cantidad: 1 caja, 2 botellas…"></div>
+   <p id="merr" style="margin:0;color:#C62828;font-weight:700"></p>
+   <button class="btn pri" id="mok">Guardar cambios</button></section>`,(o,cierra)=>{
+    const quita=new Set();o.querySelectorAll('[data-mx]').forEach(b=>b.onclick=()=>{const i=+b.dataset.mx,on=!quita.has(i);on?quita.add(i):quita.delete(i);b.setAttribute('aria-pressed',on);b.textContent=on?'Se quita ✕':'Quitar';b.style.color=on?'#C62828':'';o.querySelector(`[data-mq="${i}"]`).disabled=on});
+    o.querySelector('#mok').onclick=async()=>{const e=o.querySelector('#merr'),aj={};
+      for(let i=0;i<L.length;i++){const r=L[i];if(quita.has(i)){aj[r.k]={q:null};continue}const q=o.querySelector(`[data-mq="${i}"]`).value.trim();if(!q){e.textContent='Pon la cantidad de '+r.nm+' o quítalo.';return}if(q!==r.q)aj[r.k]=ajQ(r.k,q)}
+      const nm=o.querySelector('#mnm').value.trim(),nq=o.querySelector('#mnq').value.trim();if(nm&&!nq){e.textContent='Pon la cantidad de '+nm+'.';return}if(!nm&&nq){e.textContent='Escribe el producto que quieres añadir.';return}
+      try{if(Object.keys(aj).length){const r=await api('POST','pedido',{aj,pp:{}});const c=config();c.pedAjuste=r.pedAjuste||{};c.pedNuevas=r.pedNuevas||c.pedNuevas}
+        if(nm){const r=await api('POST','pedido',{aj:{},pp:{},nueva:{nm,q:nq,pv}});config().pedNuevas=r.pedNuevas||[]}
+        cierra();toast('Pedido de '+pv+' modificado. La tablet lo ve al momento.');pinta()}catch(x){e.textContent='No se pudo guardar: '+x.message}}})}
+function eliminaPed(pv){const L=lineasPed(pv).filter(r=>!r.fuera);
+  hoja(`<div class="row"><h3>Eliminar pedido de ${esc(pv)}</h3><button class="btn sm" data-x>Cancelar</button></div>
+  <section class="card" style="display:flex;flex-direction:column;gap:12px"><p style="margin:0">Se quita todo esto de los pedidos y no vuelve a salir:</p><p class="muted" style="margin:0">${L.map(r=>esc(r.q+' de '+r.nm)).join('<br>')}</p>
+   <button class="btn pri" id="dok" style="background:#C62828;border-color:#C62828">Sí, eliminar el pedido</button></section>`,(o,cierra)=>{
+    o.querySelector('#dok').onclick=()=>{const aj={},pm={};L.forEach(r=>{aj[r.k]={q:null};pm[r.k]=null});cierra();guardaPed({aj,pm},'Pedido de '+pv+' eliminado.')}})}
 function vPedidos(){
   if(!VIVO)return `<div class="note">La lista de lo que hay que pedir llega desde la tablet. Cierra y vuelve a abrir la app del kiosko en la tablet para que cargue la versión nueva.</div>`;
   const c=config(),G=agrupaPed();const pvs=Object.keys(G).filter(k=>G[k].length).sort((a,b)=>a.localeCompare(b,'es'));
@@ -1261,6 +1282,7 @@ function vPedidos(){
      <div class="row" style="margin-top:10px">${tel?`<a class="btn pri wa" href="https://wa.me/${tel}?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener" data-env="${esc(pv)}">${hecho?'Volver a enviar':nP?'Enviar lo nuevo':'Enviar por WhatsApp'}</a>`:`${esCam()?'':`<button class="btn pri" data-tel="${esc(pv)}">Poner su WhatsApp</button>`}`}
      ${esCam()?'':`<button class="btn sm" data-tel="${esc(pv)}">${tel?'Cambiar teléfono':'Teléfono'}</button>`}<button class="btn sm" data-cp="${esc(pv)}">Copiar</button><button class="btn sm" data-mt="${esc(pv)}">Pasar todo a…</button></div>
      <div class="row" style="margin-top:8px;gap:8px">${hecho?'':`<button class="btn" data-pmt="${esc(pv)}" style="flex:1">✓ Marcar todo como pedido</button>`}<button class="btn${hecho?' pri':''}" data-lle="${esc(pv)}" style="flex:1${hecho?';background:#3E8E4A;border-color:#3E8E4A':''}">${pv==='Makro'?'Comprado':'Ha llegado'}</button></div>
+     <div class="row" style="margin-top:8px;gap:8px"><button class="btn" data-mod="${esc(pv)}" style="flex:1">✎ Modificar pedido</button><button class="btn" data-del="${esc(pv)}" style="flex:1;color:#C62828;border-color:#C62828">Eliminar pedido</button></div>
      ${tel?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">Se abre WhatsApp con el pedido escrito para ${esc(telDe(pv))}. Solo falta darle a enviar.</p>`:''}</section>`}).join('')
    :`<section class="card"><p style="margin:0"><b>No hay nada por pedir.</b></p><p class="muted" style="margin:4px 0 0;font-size:13px">Cuando alguien apunte una falta, sale aquí.</p></section>`;
   if(esCam())return h;
@@ -1269,6 +1291,8 @@ function vPedidos(){
   return h}
 function aPedidos(){
   const pf=$('#pfalta');if(pf)pf.onclick=apuntaFalta;
+  $$('[data-mod]').forEach(b=>b.onclick=()=>modificaPed(b.dataset.mod));
+  $$('[data-del]').forEach(b=>b.onclick=()=>eliminaPed(b.dataset.del));
   $$('[data-aj]').forEach(b=>b.onclick=()=>ajustaPed(b.dataset.pv,b.dataset.aj));
   $$('[data-tel]').forEach(b=>b.onclick=()=>editaTel(b.dataset.tel));
   const nv=$('#pvnuevo');if(nv)nv.onclick=()=>editaTel(null);

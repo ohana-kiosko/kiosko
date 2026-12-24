@@ -201,7 +201,7 @@ function datosDe(id, estado, config, regs, tablon) {
       nuevos: (c.nuevos || []).filter(n => n && n.p === id),
       horario: c.horario || [],
       // Pedidos (14 dic 2026): lo mismo que ve Dirección en Pedidos, para que el camarero pueda pedir.
-      provTel: c.provTel || {}, enviados: c.enviados || {}, pedAjuste: c.pedAjuste || {}, provProd: c.provProd || {}, pedPedido: c.pedPedido || {}, pedLlego: c.pedLlego || [],
+      provTel: c.provTel || {}, enviados: c.enviados || {}, pedAjuste: c.pedAjuste || {}, provProd: c.provProd || {}, pedPedido: c.pedPedido || {}, pedLlego: c.pedLlego || [], pedNuevas: c.pedNuevas || [],
     },
     registros: regs.lista.filter(r => r.p === id),
     avisos: ((tablon && tablon.lista) || []).filter(a => paraMi(a, id)).map(a => ({ id: a.id, t: a.t, tit: a.tit, txt: a.txt, img: a.img })),
@@ -500,6 +500,16 @@ module.exports = async (req, res) => {
         nks.forEach(k => delete c.pedPedido[k]);
         c.pedLlego.push({ id: 'l' + ahora.toString(36) + crypto.randomBytes(2).toString('hex'), pv: String(b.llego.pv || '').slice(0, 60), nks, t: ahora, por: q });
       }
+      // 24 dic 2026 (dueño): los pedidos son siempre a mano y con cantidad. Falta apuntada desde el móvil (Dirección o camarero):
+      // se guarda aquí hasta que la tablet la recoge en su lista de faltas (nuevaHecha).
+      c.pedNuevas = Array.isArray(c.pedNuevas) ? c.pedNuevas : [];
+      if (b.nueva && typeof b.nueva === 'object') {
+        const nm = String(b.nueva.nm || '').trim().slice(0, 80), cq = String(b.nueva.q || '').trim().slice(0, 80);
+        if (!nm || !cq) return res.status(400).json({ error: 'Pon el producto y la cantidad.' });
+        c.pedNuevas.push({ id: 'n' + ahora.toString(36) + crypto.randomBytes(2).toString('hex'), nm, q: cq, pv: String(b.nueva.pv || 'Por definir').slice(0, 60), t: ahora, por: q });
+      }
+      if (Array.isArray(b.nuevaHecha)) b.nuevaHecha.forEach(id => { const e = c.pedNuevas.find(x => x.id === id); if (e && !e.hecho) e.hecho = ahora; });
+      c.pedNuevas = c.pedNuevas.filter(e => ahora - e.t < 3 * 864e5).slice(-80);
       if (b.llegoHecho) { const e = c.pedLlego.find(x => x.id === b.llegoHecho); if (e && !e.hecho) e.hecho = ahora; }
       // «Enviado» por WhatsApp desde un móvil (Dirección o camarero): se apunta aquí para no pisar el resto de la configuración.
       if (b.env) { c.enviados = c.enviados && typeof c.enviados === 'object' ? c.enviados : {}; c.enviados[String(b.env).slice(0, 60)] = { t: ahora, por: q }; }
@@ -507,7 +517,7 @@ module.exports = async (req, res) => {
       c.pedLlego = c.pedLlego.filter(e => ahora - e.t < 3 * 864e5).slice(-60);
       c.t = ahora;
       await escribir('kiosko/config.json', c);
-      return res.status(200).json({ ok: true, t: c.t, pedAjuste: c.pedAjuste, provProd: c.provProd, pedPedido: c.pedPedido, pedLlego: c.pedLlego, enviados: c.enviados || {} });
+      return res.status(200).json({ ok: true, t: c.t, pedAjuste: c.pedAjuste, provProd: c.provProd, pedPedido: c.pedPedido, pedLlego: c.pedLlego, pedNuevas: c.pedNuevas, enviados: c.enviados || {} });
     }
     // Guardado por cambios (14 dic 2026). El dueño contó que «los cambios de horario y horas que hice el fin de semana no quedaron
     // guardados». Antes el móvil mandaba la configuración ENTERA: una copia vieja (otra pantalla, otro móvil o la app abierta desde
@@ -520,7 +530,7 @@ module.exports = async (req, res) => {
     if (b.a === 'configCambios' && q === 'dueno') {
       if (JSON.stringify(b).length > 400000) return res.status(413).json({ error: 'Demasiados datos de una vez' });
       const antes = (await leer('kiosko/config.json')) || {};
-      const c = JSON.parse(JSON.stringify(antes)), PROT = ['t', 'pedAjuste', 'provProd', 'pedPedido', 'pedLlego'], claves = [];
+      const c = JSON.parse(JSON.stringify(antes)), PROT = ['t', 'pedAjuste', 'provProd', 'pedPedido', 'pedLlego', 'pedNuevas'], claves = [];
       const ok = k => typeof k === 'string' && k && !PROT.includes(k) && k.length < 60;
       Object.entries(b.set || {}).forEach(([k, v]) => { if (ok(k)) { c[k] = v; claves.push(k); } });
       (Array.isArray(b.del) ? b.del : []).forEach(k => { if (ok(k)) { delete c[k]; claves.push('-' + k); } });
@@ -584,7 +594,7 @@ module.exports = async (req, res) => {
       });
       // Los ajustes del pedido se guardan aparte (a:'pedido'); aquí se conservan los del servidor para no pisar lo que haya cambiado la tablet.
       if (antes.pedAjuste) c.pedAjuste = antes.pedAjuste; else delete c.pedAjuste;
-      ['pedPedido', 'pedLlego'].forEach(k => { if (antes[k]) c[k] = antes[k]; else delete c[k]; });
+      ['pedPedido', 'pedLlego', 'pedNuevas'].forEach(k => { if (antes[k]) c[k] = antes[k]; else delete c[k]; });
       if (antes.provProd) c.provProd = antes.provProd; else delete c.provProd;
       if (c.horario != null && !Array.isArray(c.horario)) delete c.horario;
       c.t = Date.now();

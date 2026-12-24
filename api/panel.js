@@ -365,6 +365,7 @@ module.exports = async (req, res) => {
         if (['antes', 'tarde', 'normal'].includes(x.cierre)) o.cierre = x.cierre;
         if (x.festivo) o.festivo = 1;
         if (x.puente) o.puente = 1;
+        if (x.cerrado) o.cerrado = 1; // 24 dic 2026: día que no se abre
         D[f] = o;
       }
       await escribir('kiosko/dias.json', D);

@@ -1297,34 +1297,40 @@ V.cierre=()=>{
   }
   const ef=cobradoPor(/^Efectivo/),tj=cobradoPor(/^Tarjeta/),onl=cobradoPor(/^Online/),tot=r2(COBROS.reduce((a,c)=>a+c.amt,0)),ot=r2(tot-ef-tj-onl);
   return `<div class="status">Caja abierta ${cuandoTxt(CAJA.desde)} por <b>${esc(CAJA.por)}</b> con ${eur(r2(CAJA.fondo-entradasCaja()))} de fondo${CAJA.auto?' (se abrió sola al primer cobro)':''}. <button class="btn sm" id="cfondoedit">Cambiar fondo</button>${esAdmin()?' <button class="btn sm" id="cdel" style="color:var(--bad);border-color:#E9A6A2">Eliminar esta caja (pruebas)</button>':''}</div>
-  <div class="kpis"><div class="kpi"><div class="l">Cobrado</div><div class="v">${eur(tot)}</div></div><div class="kpi"><div class="l">Efectivo</div><div class="v">${eur(ef)}</div></div><div class="kpi"><div class="l">Tarjeta (datáfono y tablet)</div><div class="v">${eur(tj)}</div></div>${onl?`<div class="kpi"><div class="l">Pago online (enlace)</div><div class="v">${eur(onl)}</div></div>`:''}<div class="kpi"><div class="l">Otros</div><div class="v">${eur(ot)}</div></div><div class="kpi"><div class="l">Cobros</div><div class="v">${COBROS.length}</div></div></div>
   ${pend}
+  <!-- 24 dic 2026 (dueño): «la cosa es muy sencilla… contar las monedas… y luego ventas en efectivo, venta con tarjetas y ya está. Y esto tiene que cuadrar». Todo en una sola tarjeta. -->
+  <section class="card" style="max-width:860px"><h2>Cerrar caja</h2><div class="bd" style="display:flex;flex-direction:column;gap:14px">
+    <b style="font-size:16px">1. Cuenta el dinero del cajón</b>
+    ${gridDen(conteo,'data-den')}
+    <div class="cnttot"><span>Total contado</span><b id="cnttot">${sumaDen(conteo)?eur(sumaDen(conteo)):'—'}</b></div>
+    <label class="f">O escribe directamente el total contado<input class="inp" id="ctotal" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0,00"></label>
+    <b style="font-size:16px;border-top:1px solid var(--line);padding-top:12px">2. Ventas</b>
+    <dl class="kv" style="font-size:17px"><dt>Ventas en efectivo</dt><dd><b>${eur(ef)}</b></dd><dt>Ventas con tarjeta</dt><dd><b>${eur(tj)}</b></dd>${onl?`<dt>Pago online (enlace)</dt><dd>${eur(onl)}</dd>`:''}${ot?`<dt>Otros</dt><dd>${eur(ot)}</dd>`:''}</dl>
+    <div style="background:var(--soft);border-radius:12px;padding:12px 14px"><dl class="kv"><dt>Tendría que haber en el cajón</dt><dd><b>${eur(r2(CAJA.fondo+ef-retiradasCaja()))}</b></dd><dt>Has contado</dt><dd id="contado">—</dd></dl>
+      <div class="muted" style="font-size:12.5px;margin-top:4px">Cambio al abrir ${eur(r2(CAJA.fondo-entradasCaja()))}${entradasCaja()?' + cambio metido '+eur(entradasCaja()):''} + ventas en efectivo ${eur(ef)}${retiradasCaja()?' − dinero sacado '+eur(retiradasCaja()):''}.</div>
+      <div id="desc" style="margin-top:8px"></div></div>
+    <b style="font-size:16px;border-top:1px solid var(--line);padding-top:12px">3. Dinero que te llevas al sobre</b>
+    <input class="inp" id="cret" type="number" step="0.01" min="0" inputmode="decimal" style="font-size:22px;font-weight:700" placeholder="0,00" aria-label="Dinero que te llevas al sobre">
+    <div class="cnttot"><span>Se queda de cambio para mañana</span><b id="cdejatot">—</b></div>
+    <input type="hidden" id="cdeja" value="">
+    <div id="cretd" class="muted" style="font-size:13px"></div>
+    <details><summary style="cursor:pointer;font-size:14px;font-weight:600">Opcional: datáfono, anotación y billetes del sobre</summary><div style="display:flex;flex-direction:column;gap:12px;margin-top:10px">
+      <label class="f">Total del datáfono (el cierre del banco)<input class="inp" id="tjb" type="number" step="0.01" placeholder="${tj.toFixed(2)}"></label>
+      <div id="tjd" class="muted" style="font-size:13px">Debería coincidir con ${eur(tj)}.</div>
+      <label class="f">Anotación al cerrar<textarea class="inp" id="nota" style="min-height:60px;padding:10px" placeholder="Ej.: se rompió un vaso; faltan 2 € de un cambio"></textarea></label>
+      <div><b style="font-size:14px">Billetes que metes en el sobre</b><div class="cnt" style="margin-top:8px">${DEN.slice(0,4).map(([l,v],i)=>`<label><b>${l}</b><input type="number" min="0" inputmode="numeric" data-rden="${i}" placeholder="0"><span class="sub" data-sub-rden="${i}"></span></label>`).join('')}</div></div></div></details>
+    <button class="btn big pri" id="cerrar">${cierreConfirma?'Pulsa otra vez para confirmar el cierre':'Cerrar caja'}</button>
+    <div class="muted" style="font-size:13px">Al cerrar se imprime el resumen para el sobre y las ventas vuelven a cero. El resumen queda en «Histórico y ventas».</div>
+  </div></section>
+  ${movsCajaHTML()}
+  <details class="card" style="padding:14px 16px"><summary style="cursor:pointer;font-weight:700">Ver las ventas, las anotaciones y quién cobró</summary><div style="display:flex;flex-direction:column;gap:14px;margin-top:12px">
+  <div class="kpis"><div class="kpi"><div class="l">Cobrado</div><div class="v">${eur(tot)}</div></div><div class="kpi"><div class="l">Efectivo</div><div class="v">${eur(ef)}</div></div><div class="kpi"><div class="l">Tarjeta (datáfono y tablet)</div><div class="v">${eur(tj)}</div></div>${onl?`<div class="kpi"><div class="l">Pago online (enlace)</div><div class="v">${eur(onl)}</div></div>`:''}<div class="kpi"><div class="l">Otros</div><div class="v">${eur(ot)}</div></div><div class="kpi"><div class="l">Cobros</div><div class="v">${COBROS.length}</div></div></div>
   ${ventasCajaHTML()}
   <section class="card"><h2>Anotaciones del turno <span class="muted" style="font-weight:400;font-size:13px">opcional · incidencias, descuadres, comentarios</span></h2><div class="bd" style="display:flex;flex-direction:column;gap:10px">
     ${notasHTML(notasCaja(CAJA),'Todavía no hay anotaciones en esta caja.')}
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end"><label class="f" style="flex:1 1 260px">Nueva anotación<input class="inp" id="cnotaT" maxlength="300" placeholder="Ej.: un cliente pagó 20 € y se le devolvió de 50"></label><button class="btn pri" id="cnotaok">Añadir</button></div></div></section>
-  ${movsCajaHTML()}
-  <div class="row">
   ${(()=>{const by={};COBROS.forEach(c=>{const k=c.who;by[k]=by[k]||{ef:0,tj:0,ot:0};if(/^Efectivo/.test(c.how))by[k].ef+=c.amt;else if(/^Tarjeta/.test(c.how))by[k].tj+=c.amt;else by[k].ot+=c.amt});const rows=Object.entries(by);return rows.length?`<section class="card" style="flex:1 1 100%"><h2>Cobrado por cada uno en esta caja</h2><div class="tw"><table><thead><tr><th>Quién</th><th class="r">Efectivo</th><th class="r">Tarjeta</th><th class="r">Otros</th><th class="r">Total</th></tr></thead><tbody>${rows.map(([w,v])=>`<tr><td><b>${esc(w)}</b></td><td class="r">${eur(v.ef)}</td><td class="r">${eur(v.tj)}</td><td class="r">${eur(v.ot)}</td><td class="r"><b>${eur(v.ef+v.tj+v.ot)}</b></td></tr>`).join('')}</tbody></table></div></section>`:''})()}
-  <section class="card" style="flex:2 1 520px"><h2>1. Cuenta el efectivo del cajón</h2><div class="bd" style="display:flex;flex-direction:column;gap:12px">
-    ${gridDen(conteo,'data-den')}
-    <div class="cnttot"><span>Total contado</span><b id="cnttot">${sumaDen(conteo)?eur(sumaDen(conteo)):'—'}</b></div>
-    <label class="f">O escribe directamente el total contado<input class="inp" id="ctotal" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0,00"></label>
-    <dl class="kv"><dt>Fondo al abrir</dt><dd>${eur(r2(CAJA.fondo-entradasCaja()))}</dd>${entradasCaja()?`<dt>Cambio metido</dt><dd>+ ${eur(entradasCaja())}</dd>`:''}<dt>Efectivo cobrado</dt><dd>+ ${eur(ef)}</dd>${retiradasCaja()?`<dt>Dinero sacado</dt><dd>− ${eur(retiradasCaja())}</dd>`:''}<dt>Tendría que haber</dt><dd>${eur(r2(CAJA.fondo+ef-retiradasCaja()))}</dd><dt>Has contado</dt><dd id="contado">—</dd></dl>
-    <div id="desc"></div>
-  </div></section>
-  <section class="card" style="flex:1 1 320px"><h2>2. Datáfono y cierre</h2><div class="bd" style="display:flex;flex-direction:column;gap:12px">
-    <label class="f">Total del datáfono (el cierre del banco)<input class="inp" id="tjb" type="number" step="0.01" placeholder="${tj.toFixed(2)}"></label>
-    <div id="tjd" class="muted" style="font-size:13px">Debería coincidir con ${eur(tj)}.</div>
-    <label class="f">Dinero que te llevas ahora al cerrar (al sobre)<input class="inp" id="cret" type="number" step="0.01" min="0" inputmode="decimal" style="font-size:22px;font-weight:700" placeholder="0,00"></label>
-    <details><summary style="cursor:pointer;font-size:14px;font-weight:600">Contar los billetes que metes en el sobre</summary><div class="cnt" style="margin-top:8px">${DEN.slice(0,4).map(([l,v],i)=>`<label><b>${l}</b><input type="number" min="0" inputmode="numeric" data-rden="${i}" placeholder="0"><span class="sub" data-sub-rden="${i}"></span></label>`).join('')}</div></details>
-    <div class="cnttot"><span>Se queda de cambio para mañana</span><b id="cdejatot">—</b></div>
-    <input type="hidden" id="cdeja" value="">
-    <div id="cretd" class="muted" style="font-size:13px">Solo lo que te llevas al cerrar. Lo que se sacó antes ya está apuntado arriba y no se pone aquí. Lo que quede en el cajón es el cambio para mañana.</div>
-    <label class="f">Anotación al cerrar (opcional)<textarea class="inp" id="nota" style="min-height:70px;padding:10px" placeholder="Ej.: eran pruebas; se rompió un vaso; faltan 2 € de un cambio"></textarea></label>
-    <button class="btn big pri" id="cerrar">${cierreConfirma?'Pulsa otra vez para confirmar el cierre':'Cerrar caja'}</button>
-    <div class="muted" style="font-size:13px">Lo puede hacer cualquiera, las veces que haga falta. Al cerrar se imprime el resumen para meterlo en el sobre con el efectivo, las ventas vuelven a cero y el resumen queda en «Histórico y ventas».</div>
-  </div></section></div>`;
+  </div></details>`;
 };
 A.cierre=()=>{
   $$('[data-vver]').forEach(b=>b.onclick=()=>verVenta(b.dataset.vver));
@@ -1349,7 +1355,7 @@ A.cierre=()=>{
     if(isNaN(c)){t.textContent='—';h.value='';d.textContent='Cuenta primero el efectivo del cajón (paso 1). Lo que no retires se queda de cambio para mañana.';return}
     const dj=r2(c-r);h.value=dj;t.textContent=eur(dj);
     d.innerHTML=dj<0?`<span class="pill p-bad">Retiras más de lo que hay</span> En el cajón hay ${eur(c)}.`:`${eur(c)} contado − ${eur(r)} al sobre = <b>${eur(dj)}</b> de cambio para mañana.`}
-  $$('[data-den]').forEach(i=>i.oninput=()=>{conteo[i.dataset.den]=i.value;pintaSubs(conteo,'data-den');const t=sumaDen(conteo);$('#cnttot').textContent=t?eur(t):'—';upd();sobre()});$('#ctotal').oninput=()=>{upd();sobre()};upd();
+  $$('[data-den]').forEach(i=>i.oninput=()=>{conteo[i.dataset.den]=i.value;pintaSubs(conteo,'data-den');const t=sumaDen(conteo);$('#cnttot').textContent=t?eur(t):'—';upd();sobre()});$('#ctotal').oninput=()=>{const v=parseFloat($('#ctotal').value);if(!isNaN(v))$('#cnttot').textContent=eur(v);upd();sobre()};upd();
   $('#cret').oninput=()=>{retB={};$$('[data-rden]').forEach(x=>x.value='');pintaSubs(retB,'data-rden');sobre()};
   $$('[data-rden]').forEach(x=>x.oninput=()=>{retB[x.dataset.rden]=x.value;pintaSubs(retB,'data-rden');const t=sumaDen(retB);$('#cret').value=t?t.toFixed(2):'';sobre()});sobre();
   $('#tjb').oninput=e=>{const v=parseFloat(e.target.value);$('#tjd').innerHTML=isNaN(v)?`Debería coincidir con ${eur(tj)}.`:Math.abs(v-tj)<.005?'<span class="pill p-ok">Coincide</span>':`<span class="pill p-warn">Diferencia de ${eur(v-tj)}</span>`};

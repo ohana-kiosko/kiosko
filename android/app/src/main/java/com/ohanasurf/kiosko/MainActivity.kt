@@ -12,7 +12,9 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Application
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -132,6 +134,28 @@ class MainActivity : Activity() {
 
         Servidor.clave = prefs.getString("clave", "") ?: ""
         if (tienePermisos()) arrancar() else pedirPermisos()
+        // 24 dic 2026 (dueño): «siempre parece que los tickets salen a la segunda». Cuando la impresora USB pedía permiso,
+        // el ticket se perdía y había que volver a darle. Ahora se guarda y sale solo en cuanto se acepta el permiso.
+        val f = IntentFilter(ACCION_USB)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(permisoUsb, f, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(permisoUsb, f)
+    }
+
+    private val ACCION_USB = "com.ohanasurf.kiosko.USB"
+    @Volatile private var pendienteUsb: Pair<UsbDevice, ByteArray>? = null
+    private val permisoUsb = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            if (i.action != ACCION_USB) return
+            val p = pendienteUsb ?: return
+            pendienteUsb = null
+            val ok = i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) || usbManager().hasPermission(p.first)
+            colaImpresion.execute {
+                var error = ""
+                if (!ok) error = "no se dio permiso a la impresora USB"
+                else try { imprimirUsb(p.first, p.second) } catch (e: Exception) { error = e.message ?: e.toString() }
+                val j = JSONObject().put("ok", error.isEmpty()).put("error", error).put("via", "USB")
+                runOnUiThread { web.evaluateJavascript("window.ohkPRN&&window.ohkPRN(${JSONObject.quote(j.toString())})", null) }
+            }
+        }
     }
 
     override fun onResume() {
@@ -443,25 +467,37 @@ class MainActivity : Activity() {
     private fun imprimirUsb(d: UsbDevice, datos: ByteArray) {
         val um = usbManager()
         if (!um.hasPermission(d)) {
+            pendienteUsb = Pair(d, datos)
             val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
-            val pi = PendingIntent.getBroadcast(this, 0, Intent("com.ohanasurf.kiosko.USB").setPackage(packageName), flags)
+            val pi = PendingIntent.getBroadcast(this, 0, Intent(ACCION_USB).setPackage(packageName), flags)
             runOnUiThread { um.requestPermission(d, pi) }
-            throw RuntimeException("acepta el permiso de la impresora USB que ha salido en pantalla y vuelve a imprimir")
+            throw RuntimeException("acepta el permiso de la impresora que ha salido en pantalla; el ticket sale solo al aceptarlo")
         }
         val (itf, ep) = salidaUsb(d) ?: throw RuntimeException("la impresora USB no tiene salida de datos")
-        val con = um.openDevice(d) ?: throw RuntimeException("no se pudo abrir la impresora USB")
-        try {
-            con.claimInterface(itf, true)
-            var off = 0
-            while (off < datos.size) {
-                val n = minOf(4096, datos.size - off)
-                val trozo = datos.copyOfRange(off, off + n)
-                val r = con.bulkTransfer(ep, trozo, n, 5000)
-                if (r < 0) throw RuntimeException("la impresora USB no responde")
-                off += r
-            }
-            con.releaseInterface(itf)
-        } finally { con.close() }
+        // Si la impresora estaba dormida y no coge los datos a la primera, se reintenta sola (hasta 3 veces).
+        var ultimo: Exception? = null
+        for (intento in 1..3) {
+            val con = um.openDevice(d)
+            if (con == null) { ultimo = RuntimeException("no se pudo abrir la impresora USB"); Thread.sleep(400); continue }
+            try {
+                con.claimInterface(itf, true)
+                var off = 0
+                while (off < datos.size) {
+                    val n = minOf(4096, datos.size - off)
+                    val trozo = datos.copyOfRange(off, off + n)
+                    val r = con.bulkTransfer(ep, trozo, n, 5000)
+                    if (r < 0) throw RuntimeException("la impresora USB no responde")
+                    off += r
+                }
+                Thread.sleep(150)
+                con.releaseInterface(itf)
+                return
+            } catch (e: Exception) {
+                ultimo = e
+            } finally { con.close() }
+            Thread.sleep(400)
+        }
+        throw ultimo ?: RuntimeException("la impresora USB no responde")
     }
 
     @SuppressLint("MissingPermission")

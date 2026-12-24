@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Impresora de tickets USB del kiosko: vendor 0x0418 (1048), producto 0x5011 (20497). -->
+<resources>
+    <usb-device vendor-id="1048" product-id="20497" />
+</resources>

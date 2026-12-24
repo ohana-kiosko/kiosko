@@ -1480,10 +1480,12 @@ const llegoPend=nk=>((CFG&&CFG.pedLlego)||[]).some(e=>!e.hecho&&(e.nks||[]).incl
 const hechoPv=l=>{const v=l.filter(r=>!r.fuera);return v.length>0&&v.every(r=>r.pedido)};
 function llegosHechos(){return lsJ('ohk-llego-hechos',[])||[]}
 function pedidoVista(){const L=pedidoLines(),{A}=cfgPed(),PM=pedMarcas(),G={};
-  Object.entries(L).forEach(([pv0,l])=>l.forEach(r=>{const nk=nmK(r.nm),a=A[nk]||A[pv0+'|'+String(r.nm||'').trim().toLowerCase()]||null;const pv=(!r.k&&a&&a.pv)||pv0;
+  Object.entries(L).forEach(([pv0,l])=>l.forEach(r=>{const nk=nmK(r.nm);let a=A[nk]||A[pv0+'|'+String(r.nm||'').trim().toLowerCase()]||null;const pv=(!r.k&&a&&a.pv)||pv0;
     const g=(G[pv]=G[pv]||new Map()),x=g.get(nk);
     if(x){if(r.by&&!x.bys.includes(r.by))x.bys.push(r.by);if(!x.k&&r.k)x.k=r.k;return}
     const y=Object.assign({},r,{nk,pv0,pv,q0:r.q,bys:r.by?[r.by]:[],movido:pv!==pv0});
+    /* 24 dic 2026 (dueño): lo quitado o dado por llegado desaparece y no vuelve, salvo que alguien apunte la falta otra vez después. */
+    if(a&&a.q===null){if(r.by&&r.by.t&&a.t&&r.by.t>a.t)a=null;else return}
     if(a&&'q' in a){y.aj=true;y.fuera=a.q===null;if(a.q!==null)y.q=a.q}y.pedido=PM[nk]||0;if(llegoPend(nk))return;g.set(nk,y)}));
   return Object.fromEntries(Object.entries(G).map(([pv,m])=>[pv,[...m.values()]]).filter(([pv,l])=>l.length))}
 const pedCount=()=>Object.values(pedidoVista()).reduce((a,l)=>a+l.filter(r=>!r.fuera).length,0);
@@ -1564,7 +1566,7 @@ V.pedidos=()=>{
 };
 /* «Ha llegado»: suma al almacén y quita las faltas de lo recibido. soloNk = solo esas líneas (lo marcado como pedido); null = todo. */
 function recibePedido(pv,soloNk,desdeMovil,extra){const L=(pedidoVista()[pv]||[]),sin=[],quita=new Set(),P=Object.assign({aj:{},pm:{}},extra||{});let n=0;
-  const todasL=(pedidoVistaSin()[pv]||[]);(soloNk?todasL:L).forEach(r=>{if(soloNk&&!soloNk.has(r.nk))return;if(r.aj)P.aj[r.nk]=null;P.pm[r.nk]=null;if(r.fuera)return;n++;r.bys.forEach(f=>quita.add(f));const s=r.k&&STOCK[r.k];if(!s)return;const q=cantAjustada(r);if(q>0)s.pedHoy=q;if(!llegaPedido(s))sin.push(s.nm)});
+  const todasL=(pedidoVistaSin()[pv]||[]);(soloNk?todasL:L).forEach(r=>{if(soloNk&&!soloNk.has(r.nk))return;P.pm[r.nk]=null;if(r.fuera)return;P.aj[r.nk]={q:null};n++;r.bys.forEach(f=>quita.add(f));const s=r.k&&STOCK[r.k];if(!s)return;const q=cantAjustada(r);if(q>0)s.pedHoy=q;if(!llegaPedido(s))sin.push(s.nm)});
   FALTAS=FALTAS.filter(f=>!quita.has(f));try{guardar()}catch(e){}recibePedido.ult=pedidoGuarda(P,null,true);
   const quedan=L.filter(r=>!r.fuera&&!(soloNk?soloNk.has(r.nk):true)).length;
   return `Pedido de ${pv} recibido${desdeMovil?' (dado desde el móvil)':''}. Ya está sumado al almacén.`+(quedan?` ${quedan===1?"Queda 1":"Quedan "+quedan} sin pedir todavía.`:'')+(sin.length?` De ${sin.join(', ')} no se sabe cuántas trae: pon lo que hay con «Cambiar».`:'')}
@@ -1572,10 +1574,17 @@ function recibePedido(pv,soloNk,desdeMovil,extra){const L=(pedidoVista()[pv]||[]
 function pedidoVistaSin(){const g=CFG&&CFG.pedLlego;if(!g)return pedidoVista();const b=CFG.pedLlego;CFG.pedLlego=[];try{return pedidoVista()}finally{CFG.pedLlego=b}}
 function marcaPedidoT(pv,quieto){const N=(pedidoVista()[pv]||[]).filter(r=>!r.fuera&&!r.pedido);if(!N.length)return;const pm={};N.forEach(r=>pm[r.nk]=1);
   pedidoGuarda({pm},quieto?null:`${pv}: todo marcado como pedido. En el móvil se ve igual.`,quieto)}
+/* Limpieza (24 dic 2026): las faltas apuntadas a mano que se quitaron o llegaron se borran, y las marcas de «quitado/llegado» de
+   productos que ya no están en la lista (porque se repuso el almacén) se olvidan, para que si vuelven a faltar salgan otra vez. */
+function limpiaOcultos(){if(!PANEL||!CFG)return;const {A}=cfgPed();const antes=FALTAS.length;
+  FALTAS=FALTAS.filter(f=>{const a=A[nmK(f.txt)];return !(a&&a.q===null&&a.t&&(f.t||0)<=a.t)});if(FALTAS.length!==antes){try{guardar()}catch(e){}}
+  const vivos=new Set(Object.values(pedidoLines()).flat().map(r=>nmK(r.nm))),aj={};
+  Object.entries(A).forEach(([k,a])=>{if(a&&a.q===null&&k.startsWith('nm:')&&!vivos.has(k))aj[k]=null});
+  if(Object.keys(aj).length)pedidoGuarda({aj},null,true)}
 /* «Ha llegado» dado en el móvil: esta tablet lo recibe una sola vez y lo marca como hecho en el servidor. */
 function procesaLlegos(){if(!PANEL||!CFG)return;const H=llegosHechos(),P=(CFG.pedLlego||[]).filter(e=>!e.hecho&&!H.includes(e.id));if(!P.length)return;
   const e=P[0];H.push(e.id);lsS('ohk-llego-hechos',H.slice(-100));pedMsg=recibePedido(e.pv,new Set(e.nks||[]),true,{llegoHecho:e.id});
-  if($('#modal').hidden)render();if(P.length>1)Promise.resolve(recibePedido.ult).finally(()=>procesaLlegos())}
+  if($('#modal').hidden)render();if(P.length>1)Promise.resolve(recibePedido.ult).finally(()=>procesaLlegos());else Promise.resolve(recibePedido.ult).finally(()=>setTimeout(limpiaOcultos,3000))}
 A.pedidos=()=>{
   $('#pfalta').onclick=openFalta;
   $$('[data-unf]').forEach(b=>b.onclick=()=>{const ix=new Set(b.dataset.unf.split(',').map(Number));FALTAS=FALTAS.filter((f,i)=>!ix.has(i));render()});
@@ -2118,7 +2127,7 @@ function aplicaConfig(){if(!CFG||!Array.isArray(CFG.camareros)||!CFG.camareros.l
 function aplicaEquipo(lst){if(!Array.isArray(lst)||!lst.length)return;const adm=STAFF.filter(x=>x.rol==='admin');
   STAFF.splice(0,STAFF.length,...adm,...lst.map(x=>({id:x.id,nm:x.n,rol:'trabajador',puesto:'Camarero',eh:0,ord:x.ord||0,acc:accDe({nm:x.n,acc:x.acc})})))}
 async function leeConfig(){if(!PANEL||navigator.onLine===false)return;
-  try{const r=await panelApi('GET','config');const nueva=JSON.stringify(r.config||{});if(nueva===JSON.stringify(CFG||{}))return;CFG=r.config||{};lsS(CFGK,CFG);aplicaConfig();try{procesaLlegos()}catch(e){}try{aplicaProvs();if(current().id==='pedidos'&&$('#modal').hidden)render()}catch(e){}
+  try{const r=await panelApi('GET','config');const nueva=JSON.stringify(r.config||{});if(nueva===JSON.stringify(CFG||{}))return;CFG=r.config||{};lsS(CFGK,CFG);aplicaConfig();try{limpiaOcultos()}catch(e){}try{procesaLlegos()}catch(e){}try{aplicaProvs();if(current().id==='pedidos'&&$('#modal').hidden)render()}catch(e){}
     if(!$('#lock').hidden&&!pinBuf&&!pinNuevo)showLock();else if(user&&['equipo','fichar'].includes(current().id)&&$('#modal').hidden)render()}catch(e){}}
 /* Correcciones del móvil (config.fix, con «at») y cambios de la tablet (f.cam): gana el más reciente (dueño, 23 nov 2026: «no puedo cambiarle el fichaje»). */
 function efFix(f){const x=((CFG&&CFG.fix)||{})[f.p+'|'+f.in];const e=efF(f);if(!x)return e;if(x.x)return null;e.corr=true;

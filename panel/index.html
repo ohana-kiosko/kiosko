@@ -1167,10 +1167,12 @@ const nmK=nm=>'nm:'+String(nm||'').trim().toLowerCase();
    llegado en el móvil se esconde hasta que la tablet lo recoge y vuelve a mandar la lista (pedLlego). */
 function llegadoOculto(k){const c=config(),vt=(VIVO&&(VIVO.t||VIVO.recibido))||0;return (c.pedLlego||[]).some(e=>(e.nks||[]).includes(k)&&(!e.hecho||vt<e.hecho+20e3))}
 function agrupaPed(){const c=config(),A=c.pedAjuste||{},PP=c.provProd||{},PM=c.pedPedido||{},P=(VIVO&&VIVO.pedidos)||{},G={};
-  Object.entries(P).forEach(([pv0,L])=>(L||[]).forEach(r=>{const k=nmK(r.nm),a=A[k]||A[pv0+'|'+String(r.nm||'').trim().toLowerCase()]||null;
+  Object.entries(P).forEach(([pv0,L])=>(L||[]).forEach(r=>{const k=nmK(r.nm);let a=A[k]||A[pv0+'|'+String(r.nm||'').trim().toLowerCase()]||null;
     const pv=(r.k&&PP[r.k])||(a&&a.pv)||pv0,g=(G[pv]=G[pv]||new Map()),x=g.get(k);
     if(x){if(r.who&&!x.whos.includes(r.who))x.whos.push(r.who);if(r.t&&(!x.t||r.t>x.t))x.t=r.t;if(!x.sk&&r.k)x.sk=r.k;return}
     const y=Object.assign({},r,{k,sk:r.k||null,pv0,pv,whos:r.who?[r.who]:[],q0:r.q,movido:pv!==pv0});
+    /* 24 dic 2026 (dueño): lo quitado o dado por llegado desaparece y no vuelve, salvo que alguien apunte la falta otra vez después. */
+    if(a&&a.q===null){if(r.t&&a.t&&r.t>a.t)a=null;else return}
     if(a&&'q' in a){y.aj=true;y.fuera=a.q===null;if(a.q!==null)y.q=a.q}y.pedido=PM[k]||0;if(llegadoOculto(k))return;g.set(k,y)}));
   return Object.fromEntries(Object.entries(G).map(([pv,m])=>[pv,[...m.values()]]).filter(([pv,l])=>l.length))}
 const lineasPed=pv=>agrupaPed()[pv]||[];
@@ -1270,7 +1272,7 @@ function haLlegado(pv){const L=lineasPed(pv).filter(r=>!r.fuera),M=L.filter(r=>r
    ${quedan.length?`<p class="muted" style="font-size:13px;margin:10px 0 0">Se queda en la lista, porque aún no está pedido: ${quedan.map(r=>esc(r.nm)).join(', ')}.</p>`:''}
    <p class="muted" style="font-size:13px;margin:10px 0 0">La tablet lo suma al almacén y lo quita de los pedidos.</p>
    <button class="btn pri" id="llok" style="margin-top:12px;width:100%">Sí, ${pv==='Makro'?'está comprado':'ha llegado'}</button></section>`,(o,cierra)=>{
-    o.querySelector('#llok').onclick=()=>{cierra();guardaPed({llego:{pv,nks:R.map(r=>r.k)}},`${pv}: recibido. Desaparece de los pedidos.`)}})}
+    o.querySelector('#llok').onclick=()=>{cierra();guardaPed({llego:{pv,nks:R.map(r=>r.k)},aj:Object.fromEntries(R.map(r=>[r.k,{q:null}]))},`${pv}: recibido. Desaparece de los pedidos.`)}})}
 function editaTel(nm){const c=config();hoja(`<div class="row"><h3>${nm?esc(nm):'Nuevo proveedor'}</h3><button class="btn sm" data-x>Cancelar</button></div>
   <section class="card" style="display:flex;flex-direction:column;gap:12px">${nm?'':'<label class="f">Nombre<input class="inp" id="tn" maxlength="40"></label>'}
   <label class="f">Móvil de WhatsApp para los pedidos<input class="inp" id="tt" type="tel" inputmode="tel" placeholder="600 000 000" value="${nm?esc(telDe(nm)):''}"></label>

@@ -233,7 +233,7 @@ async function carga(){if(cargando)return;cargando=true;error='';miraVersion();p
    no se quedan con una copia vieja. Si falla, lo pendiente se queda en el móvil (localStorage 'ohp-pend'), sale un aviso fijo con el
    motivo y «Reintentar», y una recarga no lo borra: se vuelve a poner encima de lo que llega del servidor. */
 let CFG0=null,ERRG='',colaG=Promise.resolve(),guardandoN=0;
-const NOENV=['t','sinGuardar','pedAjuste','provProd','pedPedido','pedLlego'];
+const NOENV=['t','sinGuardar','pedAjuste','provProd','pedPedido','pedLlego','pedNuevas'];
 const copiaJ=o=>JSON.parse(JSON.stringify(o==null?{}:o));
 const esObj=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const conIds=v=>Array.isArray(v)&&v.every(x=>x&&typeof x==='object'&&typeof x.id==='string'&&x.id);
@@ -1166,7 +1166,10 @@ const nmK=nm=>'nm:'+String(nm||'').trim().toLowerCase();
 /* Ya pedido / ha llegado (dueño, 10 dic 2026): config.pedPedido[clave] = cuándo se pidió (se ve en verde claro con ✓). Lo que se dio por
    llegado en el móvil se esconde hasta que la tablet lo recoge y vuelve a mandar la lista (pedLlego). */
 function llegadoOculto(k){const c=config(),vt=(VIVO&&(VIVO.t||VIVO.recibido))||0;return (c.pedLlego||[]).some(e=>(e.nks||[]).includes(k)&&(!e.hecho||vt<e.hecho+20e3))}
-function agrupaPed(){const c=config(),A=c.pedAjuste||{},PP=c.provProd||{},PM=c.pedPedido||{},P=(VIVO&&VIVO.pedidos)||{},G={};
+function agrupaPed(){const c=config(),A=c.pedAjuste||{},PP=c.provProd||{},PM=c.pedPedido||{},P=Object.assign({},(VIVO&&VIVO.pedidos)||{}),G={};
+  /* 24 dic 2026: lo apuntado en el móvil sale ya, aunque la tablet aún no lo haya recogido en su lista. */
+  {const vt=(VIVO&&(VIVO.t||VIVO.recibido))||0,ya=new Set(Object.values(P).flat().map(r=>nmK(r.nm)));
+   (c.pedNuevas||[]).filter(e=>(!e.hecho||vt<e.hecho+20e3)&&!ya.has(nmK(e.nm))).forEach(e=>{const pv=e.pv||'Por definir';P[pv]=(P[pv]||[]).concat([{k:null,nm:e.nm,q:e.q,hay:'—',who:e.por==='dueno'?'Dirección':(e.por||''),t:e.t}])})}
   Object.entries(P).forEach(([pv0,L])=>(L||[]).forEach(r=>{const k=nmK(r.nm);let a=A[k]||A[pv0+'|'+String(r.nm||'').trim().toLowerCase()]||null;
     const pv=(r.k&&PP[r.k])||(a&&a.pv)||pv0,g=(G[pv]=G[pv]||new Map()),x=g.get(k);
     if(x){if(r.who&&!x.whos.includes(r.who))x.whos.push(r.who);if(r.t&&(!x.t||r.t>x.t))x.t=r.t;if(!x.sk&&r.k)x.sk=r.k;return}
@@ -1184,7 +1187,7 @@ const todosProvs=()=>{const c=config();return [...new Set([...((VIVO&&VIVO.provs
 /* Cambia el proveedor de una línea (y lo recuerda). Devuelve el texto del aviso. */
 /* 2 dic 2026: los ajustes del pedido se guardan aparte en el servidor (a:'pedido'), para que la tablet y el móvil los compartan
    sin pisarse. P = {aj:{clave:{q,pv}|null}, pp:{clave del almacén: proveedor|null}}. */
-async function guardaPed(P,msg){try{const r=await api('POST','pedido',Object.assign({aj:P.aj||{},pp:P.pp||{}},P.pm?{pm:P.pm}:{},P.llego?{llego:P.llego}:{}));const c=config();c.pedAjuste=r.pedAjuste||{};c.provProd=r.provProd||{};c.pedPedido=r.pedPedido||{};c.pedLlego=r.pedLlego||[];toast(msg||'Guardado. La tablet lo ve al momento.');return true}
+async function guardaPed(P,msg){try{const r=await api('POST','pedido',Object.assign({aj:P.aj||{},pp:P.pp||{}},P.pm?{pm:P.pm}:{},P.llego?{llego:P.llego}:{}));const c=config();c.pedAjuste=r.pedAjuste||{};c.provProd=r.provProd||{};c.pedPedido=r.pedPedido||{};c.pedLlego=r.pedLlego||[];if(r.pedNuevas)c.pedNuevas=r.pedNuevas;toast(msg||'Guardado. La tablet lo ve al momento.');return true}
   catch(e){toast('No se pudo guardar: '+e.message);return false}finally{pinta()}}
 function mueveProv(r,pv,P){const c=config();P.aj=P.aj||{};P.pp=P.pp||{};
   if(r.sk){if(pv===r.pv0&&!(c.provProd||{})[r.sk])return;P.pp[r.sk]=pv}
@@ -1193,7 +1196,7 @@ function limpiaAjustes(c,P){/* se olvidan los ajustes de cantidad de productos q
   const vivos=new Set(Object.entries(VIVO.pedidos||{}).flatMap(([p,L])=>(L||[]).flatMap(x=>[nmK(x.nm),p+'|'+String(x.nm||'').trim().toLowerCase()])));
   Object.keys(c.pedAjuste||{}).forEach(x=>{if(!vivos.has(x))P.aj[x]=null})}
 function ajustaPed(pv,k){const r=lineasPed(pv).find(x=>x.k===k);if(!r)return;
-  const m=/^(\d+(?:[.,]\d+)?)\s*(.*)$/.exec(String(r.fuera?r.q0:r.q).trim());let n=m?parseFloat(m[1].replace(',','.')):'';const u=m?m[2]:(/haga falta/i.test(r.q)?'':r.q);
+  const m=/^(\d+(?:[.,]\d+)?)\s*(.*)$/.exec(String(r.fuera?r.q0:r.q).trim());let n=m?parseFloat(m[1].replace(',','.')):'';const u=m?m[2]:(/haga falta|sin cantidad/i.test(r.q)?'':r.q);
   const PV=todosProvs();if(!PV.includes(r.pv))PV.unshift(r.pv);
   hoja(`<div class="row"><h3>${esc(r.nm)}</h3><button class="btn sm" data-x>Cancelar</button></div>
   <section class="card" style="display:flex;flex-direction:column;gap:12px">
@@ -1229,11 +1232,25 @@ function mueveTodo(de){const PV=todosProvs().filter(x=>x!==de);
   <section class="card" style="display:flex;flex-direction:column;gap:12px"><label class="f">A este proveedor<select class="inp" id="mv">${PV.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select></label>
    <button class="btn pri" id="mvok">Pasar</button><p class="muted" style="font-size:12.5px;margin:0">Cada producto se queda guardado con su proveedor nuevo; los del almacén también cambian en la tablet.</p></section>`,(o,cierra)=>{
     o.querySelector('#mvok').onclick=()=>{const pv=o.querySelector('#mv').value;if(!pv)return;const L=lineasPed(de),P={aj:{},pp:{}};L.forEach(r=>mueveProv(r,pv,P));cierra();guardaPed(P,L.length+(L.length===1?' producto pasado':' productos pasados')+' a '+pv+'.')}})}
+/* 24 dic 2026 (dueño): «que los pedidos sean manuales… desde la tablet o desde la app… y que siempre se introduzca la cantidad a mano». */
+function apuntaFalta(){const PV=todosProvs();if(!PV.includes('Por definir'))PV.push('Por definir');
+  hoja(`<div class="row"><h3>Apuntar falta</h3><button class="btn sm" data-x>Cancelar</button></div>
+  <section class="card" style="display:flex;flex-direction:column;gap:12px">
+   <label class="f">Producto<input class="inp" id="anm" maxlength="80" placeholder="Ej.: hielo, tercios, pajitas" autocomplete="off"></label>
+   <label class="f">Cantidad<input class="inp" id="aq" maxlength="80" placeholder="Ej.: 1 caja, 2 botellas, 1 bolsa" autocomplete="off"></label>
+   <label class="f">Proveedor<select class="inp" id="apv">${PV.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select></label>
+   <p id="aerr" style="margin:0;color:#C62828;font-weight:700"></p>
+   <button class="btn pri" id="aok">Apuntar</button></section>`,(o,cierra)=>{
+    setTimeout(()=>o.querySelector('#anm').focus(),50);
+    o.querySelector('#aok').onclick=async()=>{const nm=o.querySelector('#anm').value.trim(),q=o.querySelector('#aq').value.trim(),pv=o.querySelector('#apv').value,e=o.querySelector('#aerr');
+      if(!nm){e.textContent='Escribe el producto.';return}if(!q){e.textContent='Pon la cantidad: 1 caja, 2 botellas…';o.querySelector('#aq').focus();return}
+      try{const r=await api('POST','pedido',{aj:{},pp:{},nueva:{nm,q,pv}});const c=config();c.pedNuevas=r.pedNuevas||[];c.pedAjuste=r.pedAjuste||c.pedAjuste;cierra();toast(`Apuntado: ${q} de ${nm}. Va en el pedido de ${pv}.`);pinta()}
+      catch(x){e.textContent='No se pudo apuntar: '+x.message}}})}
 function vPedidos(){
   if(!VIVO)return `<div class="note">La lista de lo que hay que pedir llega desde la tablet. Cierra y vuelve a abrir la app del kiosko en la tablet para que cargue la versión nueva.</div>`;
   const c=config(),G=agrupaPed();const pvs=Object.keys(G).filter(k=>G[k].length).sort((a,b)=>a.localeCompare(b,'es'));
   const todos=[...new Set([...(VIVO.provs||[]).map(p=>p.nm),...Object.keys(c.provTel||{})])];
-  let h=`<p class="muted" style="margin:0;font-size:13px"><span class="dot ${viejo()?'off':''}"></span>Lista de la tablet <b id="vh">${haceS(VIVO.recibido||VIVO.t)}</b>. Entra solo lo que baja del mínimo y lo que apuntan los camareros con «Apuntar falta».</p>`;
+  let h=`<p class="muted" style="margin:0;font-size:13px"><span class="dot ${viejo()?'off':''}"></span>Lista de la tablet <b id="vh">${haceS(VIVO.recibido||VIVO.t)}</b>. Solo entra lo que alguien apunta a mano, con su cantidad.</p><button class="btn pri" id="pfalta" style="width:100%;margin:10px 0 4px;min-height:48px">⚠ Apuntar falta</button>`;
   h+=pvs.length?pvs.map(pv=>{const l=G[pv],tel=telWa(telDe(pv)),e=c.enviados&&c.enviados[pv];const txt=textoPedido(pv);
     const vale=l.filter(r=>!r.fuera),nP=vale.filter(r=>r.pedido).length,hecho=vale.length&&nP===vale.length;
     return `<section class="card"${hecho?' style="border-color:#3E8E4A"':''}><div class="row"><h2 style="margin:0">${hecho?'<span style="color:#2F7D3A">✓</span> ':''}${esc(pv)}</h2><span class="pill p-mute">${vale.length} ${vale.length===1?'cosa':'cosas'}</span>${hecho?'<span class="pill p-ok">✓ Pedido hecho</span>':nP?`<span class="pill p-warn">${vale.length-nP} sin pedir</span>`:''}<span class="sp"></span>${e&&Date.now()-e.t<4*864e5?`<span class="pill p-ok">Enviado ${e.t>new Date().setHours(0,0,0,0)?'hoy':diaCorto(ymd(e.t))} a las ${hhmm(e.t)}</span>`:''}</div>
@@ -1245,12 +1262,13 @@ function vPedidos(){
      ${esCam()?'':`<button class="btn sm" data-tel="${esc(pv)}">${tel?'Cambiar teléfono':'Teléfono'}</button>`}<button class="btn sm" data-cp="${esc(pv)}">Copiar</button><button class="btn sm" data-mt="${esc(pv)}">Pasar todo a…</button></div>
      <div class="row" style="margin-top:8px;gap:8px">${hecho?'':`<button class="btn" data-pmt="${esc(pv)}" style="flex:1">✓ Marcar todo como pedido</button>`}<button class="btn${hecho?' pri':''}" data-lle="${esc(pv)}" style="flex:1${hecho?';background:#3E8E4A;border-color:#3E8E4A':''}">${pv==='Makro'?'Comprado':'Ha llegado'}</button></div>
      ${tel?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">Se abre WhatsApp con el pedido escrito para ${esc(telDe(pv))}. Solo falta darle a enviar.</p>`:''}</section>`}).join('')
-   :`<section class="card"><p style="margin:0"><b>No hay nada por pedir.</b></p><p class="muted" style="margin:4px 0 0;font-size:13px">Cuando algo baje del mínimo o un camarero apunte una falta, sale aquí.</p></section>`;
+   :`<section class="card"><p style="margin:0"><b>No hay nada por pedir.</b></p><p class="muted" style="margin:4px 0 0;font-size:13px">Cuando alguien apunte una falta, sale aquí.</p></section>`;
   if(esCam())return h;
   h+=`<section class="card"><h2>Teléfonos de los proveedores</h2><div class="list">${todos.map(nm=>{const t=telDe(nm);return `<button class="it" data-tel="${esc(nm)}"><div class="sp"><div class="t">${esc(nm)}</div><div class="s">${t?esc(t):'Sin WhatsApp'}</div></div><span class="pill ${t&&telWa(t)?'p-ok':'p-warn'}">${t&&telWa(t)?'WhatsApp':'Poner'}</span></button>`}).join('')||'<p class="muted" style="margin:0">La tablet aún no ha mandado proveedores.</p>'}</div>
    <button class="btn sm" id="pvnuevo" style="margin-top:8px">Añadir proveedor</button><p class="muted" style="font-size:12.5px;margin:8px 0 0">Lo que cambies aquí llega a la tablet en menos de media hora. Lo que cambies en los pedidos (cantidades y proveedores) se ve también en la tablet, y lo que cambie Isidro en la tablet se ve aquí.</p></section>`;
   return h}
 function aPedidos(){
+  const pf=$('#pfalta');if(pf)pf.onclick=apuntaFalta;
   $$('[data-aj]').forEach(b=>b.onclick=()=>ajustaPed(b.dataset.pv,b.dataset.aj));
   $$('[data-tel]').forEach(b=>b.onclick=()=>editaTel(b.dataset.tel));
   const nv=$('#pvnuevo');if(nv)nv.onclick=()=>editaTel(null);

@@ -933,12 +933,12 @@ function vCalendario(){const hoy=ymd(Date.now()),U=umbrales();const mes=CMES||ho
   const D=datosDias().D,off=(new Date(ini+'T12:00:00').getDay()+6)%7;let cel='';for(let i=0;i<off;i++)cel+='<div></div>';
   let tv=0,tn=0,td=0,tp=0;
   for(let i=1;i<=dias;i++){const d=mes+'-'+String(i).padStart(2,'0'),y=D[d],x=DIAS[d]||{},fu=d>hoy||(d===hoy&&!(y&&y.v>0));
-    let val=fu?null:valDe(d,U),pr=null;if(fu&&d<=masDias(hoy,400)){pr=prevision(d,U)}const vv=val||(x.val)||(pr&&pr.val);const C=vv?VAL[vv]:null;
+    let val=fu?null:valDe(d,U),pr=null;if(fu&&d<=masDias(hoy,400)&&!x.cerrado){pr=prevision(d,U)}const vv=x.cerrado&&fu?null:val||(x.val)||(pr&&pr.val);const C=vv?VAL[vv]:null;
     const fi=fiesta(d),ss=semanaSanta(d),pu=puente(d),n=fu?(x.cam||(pr&&pr.n)||''):(x.cam!=null?x.cam:(y&&y.n))||'';
     if(!fu&&y){tv+=y.v;tn+=y.n||0;tp+=y.p;if(y.v>0)td++}
-    cel+=`<button class="cl-d${d===hoy?' hoy':''}${fu?' fu':''}" data-cd="${d}" style="${C?`background:${fu?'transparent':C[2]};border-color:${C[1]};${fu?'border-style:dashed;':''}`:''}" aria-label="${esc(diaTxt(d))}${vv?', '+VAL[vv][0]:''}">
+    cel+=`<button class="cl-d${d===hoy?' hoy':''}${fu?' fu':''}" data-cd="${d}" style="${x.cerrado&&fu?'background:#ECEAE6;color:#8A847D;':''}${C?`background:${fu?'transparent':C[2]};border-color:${C[1]};${fu?'border-style:dashed;':''}`:''}" aria-label="${esc(diaTxt(d))}${vv?', '+VAL[vv][0]:''}">
       <span class="cl-n" style="${fi?'color:#B4443A;font-weight:800':''}">${i}</span><span class="cl-t">${tdTiempo(d)}</span>
-      <span class="cl-m">${fi?'F':ss?'SS':pu?'P':''}</span><span class="cl-v">${y&&y.v>0&&!fu?Math.round(y.v)+' €':''}</span>${n?`<span class="cl-c">${n}👤</span>`:''}</button>`}
+      <span class="cl-m">${fi?'F':ss?'SS':pu?'P':''}</span><span class="cl-v">${y&&y.v>0&&!fu?Math.round(y.v)+' €':x.cerrado&&fu?'Cerrado':''}</span>${n&&!(x.cerrado&&fu)?`<span class="cl-c">${n}👤</span>`:''}</button>`}
   const mv=k=>{const x=new Date(Y,M-1+k,15);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')};
   return `<section class="card"><div class="row" style="align-items:center"><button class="btn sm" data-cm="${mv(-1)}" aria-label="Mes anterior">‹</button><h2 style="margin:0;flex:1;text-align:center">${esc(mesTxt(mes))}</h2><button class="btn sm" data-cm="${mv(1)}" aria-label="Mes siguiente">›</button></div>
    <div class="row" style="gap:6px;justify-content:center;margin-top:8px">${['2026','2027'].map(a=>`<button class="btn sm ${String(Y)===a?'pri':''}" data-cm="${a===String(Y)?mes:a+'-'+(a===hoy.slice(0,4)?hoy.slice(5,7):'01')}">${a}</button>`).join('')}${mes!==hoy.slice(0,7)?`<button class="btn sm" data-cm="${hoy.slice(0,7)}">Hoy</button>`:''}</div>
@@ -949,7 +949,7 @@ function vCalendario(){const hoy=ymd(Date.now()),U=umbrales();const mes=CMES||ho
 /* Aviso de los próximos días: los camareros que harán falta (lo que hayas puesto en el día, o la previsión) frente a los turnos
    puestos en «Horario» ese día. */
 function proximos(n){const hoy=ymd(Date.now()),U=umbrales(),c=config(),out=[],usa=(c.horario||[]).some(h=>h.f>=hoy&&h.f<=masDias(hoy,n-1));for(let i=0;i<n;i++){const d=masDias(hoy,i),y=datosDias().D[d];if(i===0&&y&&y.v>0&&!y.abierta)continue;
-  const pr=prevision(d,U),x=DIAS[d]||{},nec=x.cam!=null?+x.cam:pr?pr.n:null;if(nec==null)continue;
+  const x=DIAS[d]||{};if(x.cerrado)continue;const pr=prevision(d,U),nec=x.cam!=null?+x.cam:pr?pr.n:null;if(nec==null)continue;
   const pu=new Set((c.horario||[]).filter(h=>h.f===d).map(h=>h.p)).size;out.push({d,pr,nec,pu,usa,falta:usa?Math.max(0,nec-pu):0,val:x.val||(pr&&pr.val)})}return out}
 /* Pregunta del día en «En directo» (dueño, 12 dic 2026): «¿te hizo falta algún camarero más o te sobró alguno?». Un toque y se
    guarda en el calendario (DIAS[hoy].cam = camareros que hacían falta), que es lo que usa la previsión del año que viene. */
@@ -984,6 +984,7 @@ function fichaCal(d){const hoy=ymd(Date.now()),U=umbrales(),D=datosDias().D,y=D[
   const cuentaPlan=()=>{const v=pr?pr.v:0,gp=cam*horas*ch,mr=datosDias().RM;const deja=v&&mr!=null?v/(1+IVAV)-v*mr-gp:null;return {gp,deja}};
   hoja(`<div class="row"><h3>${esc(diaTxt(d))} ${d.slice(0,4)}</h3><button class="btn sm" data-x>Cerrar</button></div>
    <div class="row" style="gap:6px">${etiquetas}</div>
+   ${fu?`<section class="card"><label style="display:flex;gap:10px;align-items:center;font-weight:700;font-size:17px"><input type="checkbox" id="ffc" style="width:22px;height:22px" ${x.cerrado?'checked':''}> Ese día no abrimos (cerrado)</label><button class="btn pri" id="ffcok" style="margin-top:10px;width:100%">Guardar</button></section>`:''}
    ${fu?(pr?`<section class="card"><h2>Previsión</h2><div class="kpis"><div class="kpi" style="background:${VAL[pr.val][2]}"><div class="l">Día</div><div class="v" style="color:${VAL[pr.val][1]}">${VAL[pr.val][0]}</div></div><div class="kpi"><div class="l">Caja esperada</div><div class="v">${eur(Math.round(pr.v))}</div></div><div class="kpi"><div class="l">Camareros que harán falta</div><div class="v">${pr.n}</div></div></div>
       <p class="muted" style="font-size:12.5px;margin:6px 0 0">${pr.como==='ap'?'Lo que apuntaste en esos días.':pr.como==='vol'?`Por volumen: unos ${eur(Math.round(eurCam().e))} de caja por camarero.`:'Los que ficharon esos días.'}${pr.anio?' Mira el mismo momento del año pasado.':''}</p>
       <p class="muted" style="font-size:13px;margin:8px 0 4px">Sale de ${pr.L.length} ${pr.L.length===1?'día parecido':'días parecidos'}:</p>
@@ -1009,7 +1010,9 @@ function fichaCal(d){const hoy=ymd(Date.now()),U=umbrales(),D=datosDias().D,y=D[
     o.querySelectorAll('[data-cd2]').forEach(li=>li.onclick=()=>{cierra();fichaCal(li.dataset.cd2)});
     o.querySelectorAll('[data-fv]').forEach(b=>b.onclick=()=>{val=val===b.dataset.fv?'':b.dataset.fv;o.querySelectorAll('[data-fv]').forEach(z=>{const on=z.dataset.fv===val,[t,c,bg]=VAL[z.dataset.fv];z.style.cssText='flex:1;'+(on?`background:${bg};border-color:${c};color:${c};font-weight:800`:'')})});
     o.querySelectorAll('[data-ft]').forEach(b=>b.onclick=()=>{tie=tie===b.dataset.ft?'':b.dataset.ft;o.querySelectorAll('[data-ft]').forEach(z=>{z.style.cssText='flex:1;'+(z.dataset.ft===tie?'border-color:var(--accent);font-weight:800':'')})});
+    const fcok=o.querySelector('#ffcok');if(fcok)fcok.onclick=()=>o.querySelector('#fok').click();
     o.querySelector('#fok').onclick=async()=>{const datos={val,tiempo:tie,festivo:o.querySelector('#ffe').checked,nota:o.querySelector('#fno').value};if(fu){datos.cam=cam;datos.horas=horas}else if(camTocado||x.cam!=null)datos.cam=cam;
+      const fc=o.querySelector('#ffc');if(fc&&fc.checked){datos.cerrado=1;datos.cam=0}
       const vacio=!val&&!tie&&!datos.festivo&&!datos.nota.trim()&&!fu&&datos.cam==null;
       try{const r=await api('POST','dia',{f:d,datos:vacio?null:datos});DIAS=r.dias||DIAS;toast('Guardado.');cierra();pinta()}catch(e){toast('No se pudo guardar: '+e.message)}}})}
 

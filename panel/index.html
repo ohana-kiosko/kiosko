@@ -1252,15 +1252,17 @@ function modificaPed(pv){const L=lineasPed(pv).filter(r=>!r.fuera);
   hoja(`<div class="row"><h3>Modificar pedido de ${esc(pv)}</h3><button class="btn sm" data-x>Cancelar</button></div>
   <section class="card" style="display:flex;flex-direction:column;gap:12px">
    ${L.map((r,i)=>`<div style="display:flex;gap:8px;align-items:flex-end;border-bottom:1px solid var(--line);padding-bottom:10px"><label class="f" style="flex:1 1 auto">${esc(r.nm)}<input class="inp" data-mq="${i}" maxlength="80" value="${/sin cantidad|haga falta/i.test(r.q)?'':esc(r.q)}" placeholder="Cantidad"></label><button class="btn sm" data-mx="${i}" aria-pressed="false" style="min-height:44px">Quitar</button></div>`).join('')}
-   <div style="display:flex;flex-direction:column;gap:8px"><b style="font-size:14px">Añadir al pedido</b><input class="inp" id="mnm" maxlength="80" placeholder="Producto"><input class="inp" id="mnq" maxlength="80" placeholder="Cantidad: 1 caja, 2 botellas…"></div>
+   <div style="display:flex;flex-direction:column;gap:8px"><b style="font-size:14px">Añadir al pedido</b><div id="madd" style="display:flex;flex-direction:column;gap:12px"></div><button class="btn sm" id="mmas">+ Añadir otro producto</button></div>
    <p id="merr" style="margin:0;color:#C62828;font-weight:700"></p>
    <button class="btn pri" id="mok">Guardar cambios</button></section>`,(o,cierra)=>{
+    const fila=()=>{const d=document.createElement('div');d.style.cssText='display:flex;flex-direction:column;gap:6px';d.innerHTML='<input class="inp" data-an maxlength="80" placeholder="Producto"><input class="inp" data-aq maxlength="80" placeholder="Cantidad: 1 caja, 2 botellas…">';o.querySelector('#madd').appendChild(d);return d};
+    fila();o.querySelector('#mmas').onclick=()=>fila().querySelector('[data-an]').focus();
     const quita=new Set();o.querySelectorAll('[data-mx]').forEach(b=>b.onclick=()=>{const i=+b.dataset.mx,on=!quita.has(i);on?quita.add(i):quita.delete(i);b.setAttribute('aria-pressed',on);b.textContent=on?'Se quita ✕':'Quitar';b.style.color=on?'#C62828':'';o.querySelector(`[data-mq="${i}"]`).disabled=on});
     o.querySelector('#mok').onclick=async()=>{const e=o.querySelector('#merr'),aj={};
       for(let i=0;i<L.length;i++){const r=L[i];if(quita.has(i)){aj[r.k]={q:null};continue}const q=o.querySelector(`[data-mq="${i}"]`).value.trim();if(!q){e.textContent='Pon la cantidad de '+r.nm+' o quítalo.';return}if(q!==r.q)aj[r.k]=ajQ(r.k,q)}
-      const nm=o.querySelector('#mnm').value.trim(),nq=o.querySelector('#mnq').value.trim();if(nm&&!nq){e.textContent='Pon la cantidad de '+nm+'.';return}if(!nm&&nq){e.textContent='Escribe el producto que quieres añadir.';return}
+      const nuevas=[];for(const d of o.querySelectorAll('#madd>div')){const nm=d.querySelector('[data-an]').value.trim(),nq=d.querySelector('[data-aq]').value.trim();if(nm&&!nq){e.textContent='Pon la cantidad de '+nm+'.';return}if(!nm&&nq){e.textContent='Escribe el producto que quieres añadir.';return}if(nm)nuevas.push({nm,q:nq,pv})}
       try{if(Object.keys(aj).length){const r=await api('POST','pedido',{aj,pp:{}});const c=config();c.pedAjuste=r.pedAjuste||{};c.pedNuevas=r.pedNuevas||c.pedNuevas}
-        if(nm){const r=await api('POST','pedido',{aj:{},pp:{},nueva:{nm,q:nq,pv}});config().pedNuevas=r.pedNuevas||[]}
+        for(const nv of nuevas){const r=await api('POST','pedido',{aj:{},pp:{},nueva:nv});config().pedNuevas=r.pedNuevas||[]}
         cierra();toast('Pedido de '+pv+' modificado. La tablet lo ve al momento.');pinta()}catch(x){e.textContent='No se pudo guardar: '+x.message}}})}
 function eliminaPed(pv){const L=lineasPed(pv).filter(r=>!r.fuera);
   hoja(`<div class="row"><h3>Eliminar pedido de ${esc(pv)}</h3><button class="btn sm" data-x>Cancelar</button></div>

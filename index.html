@@ -1463,8 +1463,9 @@ function uneFalta(f){if(f.k)return;const t=norm(f.txt||'').replace(/\s+/g,' ').t
 function pedidoLines(){
   FALTAS.forEach(uneFalta);
   const byPv={};const add=(pv,row)=>(byPv[pv]=byPv[pv]||[]).push(row);
-  faltas().forEach(([k,s])=>add(s.pv,{k,nm:s.nm,hay:fmtQ(Math.round(s.a*10)/10)+' '+s.u,q:pedTxt(s),c:pedCoste(s),by:null}));
-  FALTAS.forEach((f,i)=>{const ex=f.k&&byPv[f.pv]?.find(r=>r.k===f.k);if(ex){ex.by=f;return}const s=f.k?STOCK[f.k]:null;add(f.pv,{k:f.k,nm:f.txt,hay:s?fmtQ(Math.round(s.a*10)/10)+' '+s.u:'—',q:s?pedTxt(s):'Lo que haga falta',c:s?pedCoste(s):0,by:f,fi:i})});
+  /* 24 dic 2026 (dueño): «los pedidos que sean manuales… y que siempre se introduzca la cantidad a mano». Ya no entra nada solo
+     por bajar del mínimo (el almacén sigue descontando, pero no apunta pedidos) y la cantidad es la que escribe quien apunta la falta. */
+  FALTAS.forEach((f,i)=>{const ex=f.k&&byPv[f.pv]?.find(r=>r.k===f.k);if(ex){ex.by=f;return}const s=f.k?STOCK[f.k]:null;add(f.pv,{k:f.k,nm:f.txt,hay:s?fmtQ(Math.round(s.a*10)/10)+' '+s.u:'—',q:f.q||'Sin cantidad',c:0,by:f,fi:i})});
   return byPv;
 }
 /* Ajustes del pedido compartidos con el panel del móvil (dueño, 2 dic 2026: «lo mismo que hicimos en la app… en la tablet… tiene que
@@ -1531,27 +1532,41 @@ function mueveTodoT(de){const PV=pedProvs().filter(x=>x!==de);
    <div style="display:flex;gap:10px"><button class="btn big" data-close>Cancelar</button><button class="btn big pri" id="mtok">Pasar</button></div>`);
   $('#mtok').onclick=()=>{const pv=$('#mtv').value;if(!pv)return;const L=pedidoVista()[de]||[],P={aj:{},pp:{}};L.forEach(r=>mueveProvT(r,pv,P));closeModal();pedidoGuarda(P,`${L.length} ${L.length===1?'producto pasado':'productos pasados'} a ${esc(pv)}.`)}}
 /* Al llegar un pedido, la cantidad que se suma es la del pedido ajustado (si es un número de las mismas cajas/packs). */
-function cantAjustada(r){if(!r.aj||r.fuera||!r.k||!STOCK[r.k]||!STOCK[r.k].ped)return 0;const m=/^(\d+(?:[.,]\d+)?)\s*(.*)$/.exec(String(r.q).trim());if(!m)return 0;
+function cantAjustada(r){if(r.fuera||!r.k||!STOCK[r.k]||!STOCK[r.k].ped)return 0;const m=/^(\d+(?:[.,]\d+)?)\s*(.*)$/.exec(String(r.q).trim());if(!m)return 0;
   const s=STOCK[r.k],n=parseFloat(m[1].replace(',','.')),u=norm(m[2]||'').trim();if(!(n>0))return 0;
   if(!u||norm(u).startsWith(norm(s.ped.ud).slice(0,4))||norm(u).startsWith(norm(udPl(s.ped.ud,2)).slice(0,4)))return n;return 0}
 function openFalta(){
-  const pvs=provs().map(p=>p.nm);
-  modal(`<h2>Apuntar falta</h2><div class="muted">Toca lo que se ha acabado o se está acabando. Va directo al próximo pedido de su proveedor.</div>
+  const pvs=provs().map(p=>p.nm);let sel=null;
+  modal(`<h2>Apuntar falta</h2><div class="muted">Elige el producto o escríbelo, y pon cuánto hay que pedir. Va al pedido de su proveedor.</div>
   <input class="inp" id="fq" placeholder="Buscar: manzanilla, hielo, tercios…" style="font-size:18px" autocomplete="off">
-  <div id="flist" style="display:flex;flex-wrap:wrap;gap:8px;max-height:280px;overflow-y:auto"></div>
-  <div style="border-top:1px solid var(--line);padding-top:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end"><label class="f" style="flex:2 1 200px">¿No está en la lista? Escríbelo<input class="inp" id="ftxt" placeholder="Ej.: Manzanilla La Gitana, pajitas, vasos de tubo"></label><label class="f" style="flex:1 1 150px">Proveedor<select class="inp" id="fpv2">${pvs.map(p=>`<option>${esc(p)}</option>`).join('')}</select></label><button class="btn pri" id="fadd">Apuntar</button></div>
+  <div id="flist" style="display:flex;flex-wrap:wrap;gap:8px;max-height:240px;overflow-y:auto"></div>
+  <div style="border-top:1px solid var(--line);padding-top:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end"><label class="f" style="flex:2 1 200px">¿No está en la lista? Escríbelo<input class="inp" id="ftxt" placeholder="Ej.: Manzanilla La Gitana, pajitas, vasos de tubo"></label><label class="f" style="flex:1 1 150px">Proveedor<select class="inp" id="fpv2">${pvs.map(p=>`<option>${esc(p)}</option>`).join('')}</select></label></div>
+  <div style="border-top:1px solid var(--line);padding-top:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end"><label class="f" style="flex:2 1 220px"><span id="fqlab">Cantidad</span><input class="inp" id="fcant" placeholder="Ej.: 1 caja, 2 botellas, 1 bolsa, 1 paquete" style="font-size:18px" autocomplete="off"></label><button class="btn pri" id="fadd" style="min-height:48px">Apuntar</button></div>
+  <div id="ferr" class="muted" style="color:#C62828;font-weight:700"></div>
   <div style="display:flex;gap:10px"><button class="btn" data-close>Cerrar</button></div>`);
-  const draw=()=>{const q=norm($('#fq').value);$('#flist').innerHTML=Object.entries(STOCK).filter(([k,s])=>!q||norm(s.nm+' '+s.pv).includes(q)).map(([k,s])=>{const ya=FALTAS.some(f=>f.k===k);return `<button class="chip ${ya?'on':''}" data-fk="${k}" style="min-height:48px">${esc(s.nm)} <span style="font-weight:500;opacity:.7;font-size:12.5px">· ${esc(s.pv)}</span></button>`}).join('')||'<span class="muted">No está. Escríbelo abajo.</span>';
-   $$('[data-fk]').forEach(b=>b.onclick=()=>{const k=b.dataset.fk;if(!FALTAS.some(f=>f.k===k))FALTAS.push({k,txt:STOCK[k].nm,pv:STOCK[k].pv,who:user?.nm||'—',t:Date.now()});tpvMsg=`Falta apuntada: ${STOCK[k].nm}. Va en el pedido de ${STOCK[k].pv}.`;closeModal();render()})};
+  const err=t=>{$('#ferr').textContent=t};
+  const draw=()=>{const q=norm($('#fq').value);$('#flist').innerHTML=Object.entries(STOCK).filter(([k,s])=>!q||norm(s.nm+' '+s.pv).includes(q)).map(([k,s])=>`<button class="chip ${sel===k?'on':''}" data-fk="${k}" style="min-height:48px">${esc(s.nm)} <span style="font-weight:500;opacity:.7;font-size:12.5px">· ${esc(s.pv)}</span></button>`).join('')||'<span class="muted">No está. Escríbelo abajo.</span>';
+   $$('[data-fk]').forEach(b=>b.onclick=()=>{sel=b.dataset.fk;$('#ftxt').value='';$('#fqlab').textContent='Cantidad de '+STOCK[sel].nm;err('');draw();$('#fcant').focus()})};
   $('#fq').oninput=draw;draw();setTimeout(()=>$('#fq').focus(),30);
-  $('#fadd').onclick=()=>{const t=$('#ftxt').value.trim();if(!t){$('#ftxt').focus();return}FALTAS.push({k:null,txt:t,pv:$('#fpv2').value,who:user?.nm||'—',t:Date.now()});tpvMsg=`Falta apuntada: ${t}. Va en el pedido de ${$('#fpv2').value}.`;closeModal();render()};
+  $('#ftxt').oninput=()=>{if($('#ftxt').value.trim()&&sel){sel=null;$('#fqlab').textContent='Cantidad';draw()}};
+  $('#fadd').onclick=()=>{const t=$('#ftxt').value.trim(),q=$('#fcant').value.trim();
+    if(!sel&&!t){err('Elige un producto o escríbelo.');return}if(!q){err('Pon la cantidad: 1 caja, 2 botellas…');$('#fcant').focus();return}
+    const nm=sel?STOCK[sel].nm:t,pv=sel?STOCK[sel].pv:$('#fpv2').value;
+    if(sel)FALTAS=FALTAS.filter(f=>f.k!==sel);FALTAS.push({k:sel,txt:nm,pv,q,who:user?.nm||'—',t:Date.now()});
+    tpvMsg=pedMsg=`Falta apuntada: ${q} de ${nm}. Va en el pedido de ${pv}.`;closeModal();render()};
 }
+/* Faltas apuntadas desde el móvil (24 dic 2026): pasan a la lista de faltas de la tablet una sola vez. */
+function tomaNuevas(){if(!PANEL||!CFG)return;const H=lsJ('ohk-nuevas-hechas',[])||[],N=(CFG.pedNuevas||[]).filter(e=>!e.hecho&&!H.includes(e.id));if(!N.length)return;
+  const quien=p=>p==='dueno'?'Dirección':String(p||'').startsWith('cam:')?(((CFG.camareros||[]).find(x=>x.id===p.slice(4))||{}).n||'Camarero'):'Móvil';
+  N.forEach(e=>{FALTAS.push({k:null,txt:e.nm,pv:e.pv||'Por definir',q:e.q,who:quien(e.por),t:e.t});H.push(e.id)});lsS('ohk-nuevas-hechas',H.slice(-200));try{guardar()}catch(e){}
+  panelApi('POST','pedido',{aj:{},pp:{},nuevaHecha:N.map(e=>e.id)}).then(r=>{if(r&&r.pedNuevas){CFG.pedNuevas=r.pedNuevas;lsS(CFGK,CFG)}}).catch(()=>{});
+  try{if(current().id==='pedidos'&&$('#modal').hidden)render()}catch(e){}}
 V.pedidos=()=>{
   const byPv=pedidoVista();const all=Object.values(byPv).flat().filter(r=>!r.fuera);const adm=esAdmin();
   return `<div class="row" style="align-items:center"><div class="kpis grow"><div class="kpi"><div class="l">Cosas por pedir</div><div class="v">${all.length}</div></div><div class="kpi"><div class="l">Apuntadas a mano por el equipo</div><div class="v">${FALTAS.length}</div></div><div class="kpi"><div class="l">Proveedores con pedido</div><div class="v">${Object.values(byPv).filter(l=>l.some(r=>!r.fuera)).length}</div></div></div>
   <button class="btn big pri" id="pfalta" style="min-width:220px">⚠ Apuntar falta</button></div>
   ${pedMsg?`<div class="status" role="status">${pedMsg}</div>`:''}
-  <div class="note">Dos formas de que algo entre en el pedido: el programa lo detecta solo cuando baja del mínimo, o un camarero toca «Apuntar falta» (también está en Vender). Cada producto se pide en la cantidad de «Se pide» (abajo, en Almacén).${adm?' Para cambiar la cantidad o el proveedor solo para este pedido, toca la cantidad (✎). Lo que cambies aquí o en el móvil se ve igual en los dos.':''}</div>
+  <div class="note">Solo entra en el pedido lo que alguien apunta a mano con «Apuntar falta» (aquí, en Vender o en el móvil), con la cantidad que escribe.${adm?' Para cambiar la cantidad o el proveedor solo para este pedido, toca la cantidad (✎). Lo que cambies aquí o en el móvil se ve igual en los dos.':''}</div>
   <section class="card"><h2>Pedidos de la semana, por proveedor</h2><div class="bd" style="display:flex;flex-direction:column;gap:16px">
   ${Object.entries(byPv).map(([pv,l])=>`<div style="border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:16px">${hechoPv(l)?'<span style="color:#2F7D3A">✓</span> ':''}${esc(pv)}</b><span class="pill p-mute">${l.filter(r=>!r.fuera).length} ${l.filter(r=>!r.fuera).length===1?'cosa':'cosas'}</span>${hechoPv(l)?'<span class="pill p-ok">✓ Pedido hecho</span>':l.some(r=>r.pedido&&!r.fuera)?`<span class="pill p-warn">${l.filter(r=>!r.fuera&&!r.pedido).length} sin pedir</span>`:''}${envMovil(pv)}<span class="grow"></span>${adm?`<button class="btn sm" data-mt="${esc(pv)}">Pasar todo a…</button>`:''}${hechoPv(l)?'':`<button class="btn sm" data-pmt="${esc(pv)}">✓ Marcar todo como pedido</button>`}<button class="btn sm" data-wa="${esc(pv)}">${telWa(provDe(pv)?.tel)?(hechoPv(l)?'Volver a enviar':l.some(r=>r.pedido&&!r.fuera)?'Enviar lo nuevo':'Enviar por WhatsApp'):pv==='Makro'?'Lista de la compra':'Ver el pedido'}</button><button class="btn sm pri" data-rec="${esc(pv)}">${pv==='Makro'?'Comprado':'Ha llegado'}</button></div>
    <div class="tw"><table><thead><tr><th style="width:52px"></th><th>Producto</th><th>Por qué</th><th class="r">Hay</th><th class="r">Pedir</th><th></th></tr></thead><tbody>${l.map(r=>`<tr${r.fuera?' style="opacity:.55"':r.pedido?' style="background:#E4F4E2"':''}><td>${r.fuera?'':`<button class="btn sm" data-pm="${esc(r.nk)}" aria-pressed="${r.pedido?'true':'false'}" aria-label="${r.pedido?'Ya pedido: quitar la marca':'Marcar como pedido'} ${esc(r.nm)}" style="width:44px;height:44px;padding:0;font-size:20px;font-weight:800;${r.pedido?'background:#3E8E4A;border-color:#3E8E4A;color:#fff':'color:#bbb'}">✓</button>`}</td><td><b${r.fuera?' style="text-decoration:line-through"':''}>${esc(r.nm)}</b>${r.pedido?`<div style="font-size:12px;color:#2F7D3A;font-weight:600">Pedido ${esc(cuandoTxt(r.pedido))}</div>`:''}${r.movido?`<div class="muted" style="font-size:12px">antes en ${esc(r.pv0)}</div>`:''}</td><td>${r.bys.length?r.bys.map(b=>`<span class="pill p-acc">Apuntó ${esc(b.who)} · ${hhmm(b.t)}</span>`).join(' '):'<span class="pill p-mute">Queda poco</span>'}</td><td class="r">${r.hay}</td><td class="r" style="white-space:nowrap">${adm?`<button class="btn sm" data-aj="${esc(r.nk)}" data-pv="${esc(pv)}" style="min-width:96px;justify-content:flex-end;font-weight:700;${r.aj?'border-color:var(--accent);':''}" aria-label="Cambiar la cantidad o el proveedor de ${esc(r.nm)}">${r.fuera?'No se pide':esc(r.q)} ✎</button>`:`<b>${r.fuera?'No se pide':esc(r.q)}</b>`}${r.aj?`<br><span class="muted" style="font-size:12px">normal: ${esc(r.q0)}</span>`:''}</td><td>${r.bys.length?`<button class="btn sm" data-unf="${r.bys.map(b=>FALTAS.indexOf(b)).join(',')}" aria-label="Quitar">Quitar</button>`:''}</td></tr>`).join('')}</tbody></table></div><div class="wa" id="wa-${esc(pv).replace(/\W/g,'')}"></div></div>`).join('')||'<div class="muted">No falta nada.</div>'}
@@ -1566,7 +1581,7 @@ V.pedidos=()=>{
 };
 /* «Ha llegado»: suma al almacén y quita las faltas de lo recibido. soloNk = solo esas líneas (lo marcado como pedido); null = todo. */
 function recibePedido(pv,soloNk,desdeMovil,extra){const L=(pedidoVista()[pv]||[]),sin=[],quita=new Set(),P=Object.assign({aj:{},pm:{}},extra||{});let n=0;
-  const todasL=(pedidoVistaSin()[pv]||[]);(soloNk?todasL:L).forEach(r=>{if(soloNk&&!soloNk.has(r.nk))return;P.pm[r.nk]=null;if(r.fuera)return;P.aj[r.nk]={q:null};n++;r.bys.forEach(f=>quita.add(f));const s=r.k&&STOCK[r.k];if(!s)return;const q=cantAjustada(r);if(q>0)s.pedHoy=q;if(!llegaPedido(s))sin.push(s.nm)});
+  const todasL=(pedidoVistaSin()[pv]||[]);(soloNk?todasL:L).forEach(r=>{if(soloNk&&!soloNk.has(r.nk))return;P.pm[r.nk]=null;if(r.fuera)return;P.aj[r.nk]={q:null};n++;r.bys.forEach(f=>quita.add(f));const s=r.k&&STOCK[r.k];if(!s)return;const q=cantAjustada(r);if(q>0){s.pedHoy=q;if(!llegaPedido(s))sin.push(s.nm)}else sin.push(s.nm)});
   FALTAS=FALTAS.filter(f=>!quita.has(f));try{guardar()}catch(e){}recibePedido.ult=pedidoGuarda(P,null,true);
   const quedan=L.filter(r=>!r.fuera&&!(soloNk?soloNk.has(r.nk):true)).length;
   return `Pedido de ${pv} recibido${desdeMovil?' (dado desde el móvil)':''}. Ya está sumado al almacén.`+(quedan?` ${quedan===1?"Queda 1":"Quedan "+quedan} sin pedir todavía.`:'')+(sin.length?` De ${sin.join(', ')} no se sabe cuántas trae: pon lo que hay con «Cambiar».`:'')}
@@ -2127,7 +2142,7 @@ function aplicaConfig(){if(!CFG||!Array.isArray(CFG.camareros)||!CFG.camareros.l
 function aplicaEquipo(lst){if(!Array.isArray(lst)||!lst.length)return;const adm=STAFF.filter(x=>x.rol==='admin');
   STAFF.splice(0,STAFF.length,...adm,...lst.map(x=>({id:x.id,nm:x.n,rol:'trabajador',puesto:'Camarero',eh:0,ord:x.ord||0,acc:accDe({nm:x.n,acc:x.acc})})))}
 async function leeConfig(){if(!PANEL||navigator.onLine===false)return;
-  try{const r=await panelApi('GET','config');const nueva=JSON.stringify(r.config||{});if(nueva===JSON.stringify(CFG||{}))return;CFG=r.config||{};lsS(CFGK,CFG);aplicaConfig();try{limpiaOcultos()}catch(e){}try{procesaLlegos()}catch(e){}try{aplicaProvs();if(current().id==='pedidos'&&$('#modal').hidden)render()}catch(e){}
+  try{const r=await panelApi('GET','config');const nueva=JSON.stringify(r.config||{});if(nueva===JSON.stringify(CFG||{}))return;CFG=r.config||{};lsS(CFGK,CFG);aplicaConfig();try{tomaNuevas()}catch(e){}try{limpiaOcultos()}catch(e){}try{procesaLlegos()}catch(e){}try{aplicaProvs();if(current().id==='pedidos'&&$('#modal').hidden)render()}catch(e){}
     if(!$('#lock').hidden&&!pinBuf&&!pinNuevo)showLock();else if(user&&['equipo','fichar'].includes(current().id)&&$('#modal').hidden)render()}catch(e){}}
 /* Correcciones del móvil (config.fix, con «at») y cambios de la tablet (f.cam): gana el más reciente (dueño, 23 nov 2026: «no puedo cambiarle el fichaje»). */
 function efFix(f){const x=((CFG&&CFG.fix)||{})[f.p+'|'+f.in];const e=efF(f);if(!x)return e;if(x.x)return null;e.corr=true;

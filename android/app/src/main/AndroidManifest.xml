@@ -37,6 +37,12 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- 24 dic 2026: la impresora USB del kiosko (0418:5011). Al conectarla, Android pregunta si abrir Kiosko Ohana;
+                 marcando «Usar siempre» el permiso queda dado y no se vuelve a pedir en cada ticket. -->
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" android:resource="@xml/impresora_usb" />
         </activity>
     </application>
 </manifest>

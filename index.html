@@ -1278,29 +1278,33 @@ V.cierre=()=>{
   const abierta=CAJA&&CAJA.abierta;
   const pend=(()=>{const p=ACCS.filter(n=>n!==QUICK&&!ACC[n].hidden&&['due','part'].includes(accState(n)));return p.length?`<div class="note" style="font-size:14px;font-weight:600">Ojo: quedan ${p.length} cuentas sin cobrar (${eur(p.reduce((s,n)=>s+accTotal(n)-ACC[n].paid,0))}): ${p.map(esc).join(', ')}. Si cierras, siguen abiertas para la caja siguiente.<div style="margin-top:8px"><button class="btn sm" id="delpend" style="color:var(--bad);border-color:#E9A6A2">Borrar estas cuentas (eran pruebas)</button></div></div>`:''})();
   if(!abierta){
-    if(!Object.keys(conteoA).length&&CAJA&&CAJA.billetes)conteoA=Object.assign({},CAJA.billetes);
     const r=cierreRes, x=r&&r[7]||{};
     return `${r?`<section class="card"><h2>Caja cerrada ${cuandoTxt(x.hasta||Date.now())}</h2><div class="bd" style="display:flex;flex-direction:column;gap:12px">
       <div class="kpis"><div class="kpi"><div class="l">Ventas</div><div class="v">${eur(r[2])}</div></div><div class="kpi"><div class="l">Efectivo</div><div class="v">${eur(x.ef||0)}</div></div><div class="kpi"><div class="l">Tarjeta</div><div class="v">${eur(x.tj||0)}</div></div><div class="kpi"><div class="l">Descuadre</div><div class="v">${Math.abs(r[4])<.005?'Cuadra':eur(r[4])}</div></div><div class="kpi"><div class="l">Datáfono</div><div class="v">${x.datafono==null?'—':eur(x.datafono)}</div></div><div class="kpi"><div class="l">Efectivo retirado</div><div class="v">${x.retirado==null?'—':eur(x.retirado)}</div></div><div class="kpi"><div class="l">Cambio que se deja</div><div class="v">${eur(x.deja||0)}</div></div></div>
       ${notasCaja(x).length?`<div><b style="font-size:14px">Anotaciones</b>${notasHTML(notasCaja(x))}</div>`:''}
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="cimp">Imprimir resumen para el sobre</button></div></div></section>`:''}
     <section class="card" style="max-width:560px"><h2>Abrir caja</h2><div class="bd" style="display:flex;flex-direction:column;gap:12px">
-      <div class="muted" style="font-size:14px">Cuenta el dinero que hay en el cajón para empezar (el fondo para dar cambio): pon cuántos billetes y monedas hay de cada uno y el programa suma.${CAJA&&CAJA.deja!=null?` Ya está puesto el cambio que se dejó en el último cierre (${eur(CAJA.deja)}); si añades cambio, súmalo.`:''}</div>
+      <!-- 26 dic 2026 (dueño): «revísame bien todo y pon para hacer la caja más sencillo». Al abrir se comprueba que está el cambio que
+           se dejó: si un día falta dinero entre un cierre y la apertura siguiente, se ve ese día y no se arrastra. -->
+      ${CAJA&&CAJA.deja!=null?`<div style="font-size:16px">En el último cierre se dejaron <b>${eur(CAJA.deja)}</b> de cambio en el cajón.</div>
+      <button class="btn big pri" id="cabrirok">Está todo: abrir con ${eur(CAJA.deja)}</button>
+      <div class="muted" style="font-size:14px;border-top:1px solid var(--line);padding-top:10px">¿No está todo? Cuenta lo que hay:</div>`:`<div class="muted" style="font-size:14px">Cuenta el dinero que hay en el cajón para empezar.</div>`}
       ${gridDen(conteoA,'data-fden')}
-      <div class="cnttot"><span>Fondo para empezar</span><b id="cfondotot">${eur(sumaDen(conteoA)||((CAJA&&CAJA.deja)||0))}</b></div>
-      <label class="f">O escribe el total directamente<input class="inp" id="cfondo" type="number" step="0.01" min="0" inputmode="decimal" style="font-size:22px" value="${(CAJA&&CAJA.deja!=null)?CAJA.deja:''}" placeholder="0,00"></label>
-      <div class="chips">${[0,50,100,150,200].map(v=>`<button class="chip" data-cf="${v}">${eur(v)}</button>`).join('')}</div>
+      <div class="cnttot"><span>Hay en el cajón</span><b id="cfondotot">${sumaDen(conteoA)?eur(sumaDen(conteoA)):'—'}</b></div>
+      <label class="f">O escribe el total contado<input class="inp" id="cfondo" type="number" step="0.01" min="0" inputmode="decimal" style="font-size:22px" value="" placeholder="0,00"></label>
+      <div id="cfdif"></div>
       <label class="f">Anotación al abrir (opcional)<textarea class="inp" id="cnotaA" style="min-height:56px;padding:10px" placeholder="Ej.: el fondo venía con 2 € de menos; falta cambio de 5 €"></textarea></label>
-      <button class="btn big pri" id="cabrir">Abrir caja</button>
+      <button class="btn big ${CAJA&&CAJA.deja!=null?'':'pri'}" id="cabrir">Abrir caja con lo contado</button>
       <div class="muted" style="font-size:13px">Si alguien cobra sin abrir caja, se abre sola con el dinero que se dejó en el último cierre.</div>
     </div></section>`;
   }
   const ef=cobradoPor(/^Efectivo/),tj=cobradoPor(/^Tarjeta/),onl=cobradoPor(/^Online/),tot=r2(COBROS.reduce((a,c)=>a+c.amt,0)),ot=r2(tot-ef-tj-onl);
-  return `<div class="status">Caja abierta ${cuandoTxt(CAJA.desde)} por <b>${esc(CAJA.por)}</b> con ${eur(r2(CAJA.fondo-entradasCaja()))} de fondo${CAJA.auto?' (se abrió sola al primer cobro)':''}. <button class="btn sm" id="cfondoedit">Cambiar fondo</button>${esAdmin()?' <button class="btn sm" id="cdel" style="color:var(--bad);border-color:#E9A6A2">Eliminar esta caja (pruebas)</button>':''}</div>
+  return `<div class="status">Caja abierta ${cuandoTxt(CAJA.desde)} por <b>${esc(CAJA.por)}</b> con ${eur(r2(CAJA.fondo-entradasCaja()))} de fondo${CAJA.auto?' (se abrió sola al primer cobro)':''}${CAJA.difAbrir&&Math.abs(CAJA.difAbrir)>=.005?` · <b>al abrir ${CAJA.difAbrir<0?'faltaban':'sobraban'} ${eur(Math.abs(CAJA.difAbrir))}</b> de lo que se dejó en el último cierre`:''}. <button class="btn sm" id="cfondoedit">Cambiar fondo</button>${esAdmin()?' <button class="btn sm" id="cdel" style="color:var(--bad);border-color:#E9A6A2">Eliminar esta caja (pruebas)</button>':''}</div>
   ${pend}
   <!-- 24 dic 2026 (dueño): «la cosa es muy sencilla… contar las monedas… y luego ventas en efectivo, venta con tarjetas y ya está. Y esto tiene que cuadrar». Todo en una sola tarjeta. -->
   <section class="card" style="max-width:860px"><h2>Cerrar caja</h2><div class="bd" style="display:flex;flex-direction:column;gap:14px">
-    <b style="font-size:16px">1. Cuenta el dinero del cajón</b>
+    <b style="font-size:16px">1. Cuenta el dinero que hay ahora en el cajón</b>
+    ${(()=>{const R=(CAJA.retiradas||[]).filter(r=>Date.now()-r.t<30*60e3);return R.length?`<div class="note" style="font-size:15px">Hace poco se apuntó <b>«Sacar dinero» de ${eur(R.reduce((a,r)=>a+(+r.amt||0),0))}</b> (${R.map(r=>hhmm(r.t)).join(', ')}). Ese dinero ya no tiene que estar en el cajón: cuenta <b>sin él</b>. Si todavía está dentro, quita esa salida en «Dinero que entra y sale del cajón» y ponlo en el paso 3.</div>`:''})()}
     ${gridDen(conteo,'data-den')}
     <div class="cnttot"><span>Total contado</span><b id="cnttot">${sumaDen(conteo)?eur(sumaDen(conteo)):'—'}</b></div>
     <label class="f">O escribe directamente el total contado<input class="inp" id="ctotal" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0,00"></label>
@@ -1312,7 +1316,7 @@ V.cierre=()=>{
     <div style="background:var(--soft);border-radius:12px;padding:12px 14px"><dl class="kv"><dt>Tendría que haber en el cajón</dt><dd><b>${eur(r2(CAJA.fondo+ef-retiradasCaja()))}</b></dd><dt>Has contado</dt><dd id="contado">—</dd></dl>
       <div class="muted" style="font-size:12.5px;margin-top:4px">Cambio al abrir ${eur(r2(CAJA.fondo-entradasCaja()))}${entradasCaja()?' + cambio metido '+eur(entradasCaja()):''} + ventas en efectivo ${eur(ef)}${retiradasCaja()?' − dinero sacado '+eur(retiradasCaja()):''}.</div>
       <div id="desc" style="margin-top:8px"></div><div id="desc2" style="margin-top:8px"></div></div>
-    <b style="font-size:16px;border-top:1px solid var(--line);padding-top:12px">3. Dinero que te llevas al sobre</b>
+    <b style="font-size:16px;border-top:1px solid var(--line);padding-top:12px">3. Dinero que te llevas ahora al sobre</b><div class="muted" style="font-size:13px;margin-top:-8px">Lo que sacas del cajón al cerrar. No lo apuntes también en «Sacar dinero».</div>
     <input class="inp" id="cret" type="number" step="0.01" min="0" inputmode="decimal" style="font-size:22px;font-weight:700" placeholder="0,00" aria-label="Dinero que te llevas al sobre">
     <div class="cnttot"><span>Se queda de cambio para mañana</span><b id="cdejatot">—</b></div>
     <input type="hidden" id="cdeja" value="">
@@ -1340,11 +1344,15 @@ A.cierre=()=>{
     ACCS.filter(n=>n!==QUICK&&ACC[n]&&['due','part'].includes(accState(n))).forEach(n=>{ACCS=ACCS.filter(x=>x!==n);delete ACC[n]});
     ACC[QUICK]={items:{},paid:0,parts:[],donde:'',opened:Date.now(),billed:{},hidden:false};cur=QUICK;render()};
   if(!(CAJA&&CAJA.abierta)){
-    $$('[data-cf]').forEach(b=>b.onclick=()=>{conteoA={};$$('[data-fden]').forEach(x=>x.value='');pintaSubs(conteoA,'data-fden');$('#cfondo').value=b.dataset.cf;$('#cfondotot').textContent=eur(+b.dataset.cf)});
-    $$('[data-fden]').forEach(x=>x.oninput=()=>{conteoA[x.dataset.fden]=x.value;pintaSubs(conteoA,'data-fden');const t=sumaDen(conteoA);$('#cfondo').value=t?t.toFixed(2):'';$('#cfondotot').textContent=eur(t)});
-    $('#cfondo').oninput=()=>{const v=parseFloat($('#cfondo').value);$('#cfondotot').textContent=eur(isNaN(v)?0:v)};
+    const dejaAnt=CAJA&&CAJA.deja!=null?+CAJA.deja:null;
+    const difA=()=>{const v=parseFloat($('#cfondo').value),el=$('#cfdif');if(!el)return;if(isNaN(v)||dejaAnt==null){el.innerHTML='';return}const d=r2(v-dejaAnt);
+      el.innerHTML=Math.abs(d)<.005?'<div class="status">Está todo el cambio que se dejó.</div>':`<div class="note">${d<0?'Faltan':'Sobran'} <b>${eur(Math.abs(d))}</b> respecto a lo que se dejó en el último cierre (${eur(dejaAnt)}). Quedará apuntado en esta caja.</div>`};
+    $$('[data-cf]').forEach(b=>b.onclick=()=>{conteoA={};$$('[data-fden]').forEach(x=>x.value='');pintaSubs(conteoA,'data-fden');$('#cfondo').value=b.dataset.cf;$('#cfondotot').textContent=eur(+b.dataset.cf);difA()});
+    $$('[data-fden]').forEach(x=>x.oninput=()=>{conteoA[x.dataset.fden]=x.value;pintaSubs(conteoA,'data-fden');const t=sumaDen(conteoA);$('#cfondo').value=t?t.toFixed(2):'';$('#cfondotot').textContent=t?eur(t):'—';difA()});
+    $('#cfondo').oninput=()=>{const v=parseFloat($('#cfondo').value);$('#cfondotot').textContent=isNaN(v)?'—':eur(v);difA()};
+    if($('#cabrirok'))$('#cabrirok').onclick=()=>{CAJA={abierta:true,desde:Date.now(),fondo:r2(dejaAnt),por:(user&&user.nm)||'—',billetes:Object.assign({},(CAJA&&CAJA.billetes)||{}),notas:[],difAbrir:0};cierreRes=null;conteo={};conteoA={};cierreConfirma=false;render();marcaPanel(true)};
     if($('#cimp'))$('#cimp').onclick=()=>imprimirResumen(cierreRes);
-    $('#cabrir').onclick=()=>{const f=parseFloat($('#cfondo').value);const na=(($('#cnotaA')||{}).value||'').trim();CAJA={abierta:true,desde:Date.now(),fondo:isNaN(f)?0:r2(f),por:(user&&user.nm)||'—',billetes:Object.assign({},conteoA),notas:na?[{t:Date.now(),who:(user&&user.nm)||'',txt:na,mom:'abrir'}]:[]};cierreRes=null;conteo={};conteoA={};cierreConfirma=false;render();marcaPanel(true)};
+    $('#cabrir').onclick=()=>{const f=parseFloat($('#cfondo').value);if(isNaN(f)){const el=$('#cfdif');if(el)el.innerHTML='<div class="note">Cuenta el dinero del cajón o escribe el total.</div>';return}const na=(($('#cnotaA')||{}).value||'').trim();CAJA={abierta:true,desde:Date.now(),fondo:r2(f),por:(user&&user.nm)||'—',billetes:Object.assign({},conteoA),notas:na?[{t:Date.now(),who:(user&&user.nm)||'',txt:na,mom:'abrir'}]:[],difAbrir:dejaAnt==null?null:r2(f-dejaAnt)};cierreRes=null;conteo={};conteoA={};cierreConfirma=false;render();marcaPanel(true)};
     return;
   }
   const ef=cobradoPor(/^Efectivo/),tj=cobradoPor(/^Tarjeta/);
@@ -1396,7 +1404,7 @@ A.cierre=()=>{
     cierreConfirma=false;
     const c=contadoCaja(),tot=r2(COBROS.reduce((a,x)=>a+x.amt,0)),ot=r2(tot-ef-tj),dj=parseFloat($('#cdeja').value),dat=parseFloat($('#tjb').value),ret=parseFloat($('#cret').value);
     const ahora=Date.now(),rd=retiradasCaja(),desc=isNaN(c)?0:r2(c-(CAJA.fondo+ef-rd));
-    const reg=[dmy(CAJA.desde||ahora)+(ymd(new Date(CAJA.desde||ahora))!==ymd(new Date(ahora))?' (cerrada el '+dmy(ahora)+' '+hhmm(ahora)+')':' '+hhmm(ahora)),(user&&user.nm)||'—',tot,tot,desc,0,true,{desde:CAJA.desde,hasta:ahora,abrio:CAJA.por,fondo:CAJA.fondo,ef,tj,ot,contado:isNaN(c)?null:c,datafono:isNaN(dat)?null:dat,deja:isNaN(dj)?Math.max(0,r2(CAJA.fondo+ef-rd-(isNaN(ret)?0:ret))):r2(dj),retirado:isNaN(ret)?0:r2(ret),retDurante:rd,retiradas:(CAJA.retiradas||[]).slice(),entradas:(CAJA.entradas||[]).slice(),nota:($('#nota').value||'').trim(),notas:(CAJA.notas||[]).slice(),cerro:(user&&user.nm)||'',cobros:COBROS.length,porHora:(()=>{const o={};COBROS.forEach(x=>{const h=String(new Date(x.t).getHours()).padStart(2,'0');o[h]=r2((o[h]||0)+(+x.amt||0))});return o})(),billetes:Object.assign({},conteo),mg:(()=>{try{return margenDe(SALES)}catch(e){return null}})()}];
+    const reg=[dmy(CAJA.desde||ahora)+(ymd(new Date(CAJA.desde||ahora))!==ymd(new Date(ahora))?' (cerrada el '+dmy(ahora)+' '+hhmm(ahora)+')':' '+hhmm(ahora)),(user&&user.nm)||'—',tot,tot,desc,0,true,{desde:CAJA.desde,hasta:ahora,abrio:CAJA.por,fondo:CAJA.fondo,difAbrir:CAJA.difAbrir==null?null:CAJA.difAbrir,ef,tj,ot,contado:isNaN(c)?null:c,datafono:isNaN(dat)?null:dat,deja:isNaN(dj)?Math.max(0,r2(CAJA.fondo+ef-rd-(isNaN(ret)?0:ret))):r2(dj),retirado:isNaN(ret)?0:r2(ret),retDurante:rd,retiradas:(CAJA.retiradas||[]).slice(),entradas:(CAJA.entradas||[]).slice(),nota:($('#nota').value||'').trim(),notas:(CAJA.notas||[]).slice(),cerro:(user&&user.nm)||'',cobros:COBROS.length,porHora:(()=>{const o={};COBROS.forEach(x=>{const h=String(new Date(x.t).getHours()).padStart(2,'0');o[h]=r2((o[h]||0)+(+x.amt||0))});return o})(),billetes:Object.assign({},conteo),mg:(()=>{try{return margenDe(SALES)}catch(e){return null}})()}];
     /* Billetes y monedas que se quedan en el cajón: salen solos al abrir la caja siguiente (si se contó por billetes). */
     const bd={};if(sumaDen(conteo)>0&&(Object.keys(retB).length||!(ret>0)))DEN.forEach((x,i)=>{const n=(+conteo[i]||0)-(+retB[i]||0);if(n>0)bd[i]=String(n)});
     reg[7].billetesDeja=bd;
@@ -2125,7 +2133,7 @@ function datosPanel(){
   let pend=0;try{pend=ACCS.filter(n=>n!==QUICK&&ACC[n]&&!ACC[n].hidden&&['due','part'].includes(accState(n))).reduce((x,n)=>x+accTotal(n)-ACC[n].paid,0)}catch(e){}
   const desde=Date.now()-130*864e5;
   return {t:Date.now(),
-    caja:CAJA&&CAJA.abierta?{abierta:true,desde:CAJA.desde,por:CAJA.por,fondo:CAJA.fondo,ef:sum(/^Efectivo/),tj:sum(/^Tarjeta/),total:sum(null),retirado:retiradasCaja(),cobros:COBROS.length,pendiente:Math.round(pend*100)/100}:{abierta:false,deja:CAJA&&CAJA.deja!=null?CAJA.deja:null},
+    caja:CAJA&&CAJA.abierta?{abierta:true,desde:CAJA.desde,por:CAJA.por,fondo:CAJA.fondo,difAbrir:CAJA.difAbrir==null?null:CAJA.difAbrir,ef:sum(/^Efectivo/),tj:sum(/^Tarjeta/),total:sum(null),retirado:retiradasCaja(),cobros:COBROS.length,pendiente:Math.round(pend*100)/100}:{abierta:false,deja:CAJA&&CAJA.deja!=null?CAJA.deja:null},
     fDesde:desde,borrados:(()=>{try{return JSON.parse(localStorage.getItem('ohk-cborr')||'[]')}catch(e){return []}})(),
     cierres:HIST.filter(h=>h&&h[7]&&h[7].hasta).slice(0,1500).map(h=>Object.assign({},h[7],{f:h[0],cerro:h[1],ventas:h[2],desc:h[4]})),
     fichajes:FICHAJES.filter(f=>f&&f.in>desde&&!esAdmId(f.p)).map(f=>{const o={p:f.p,in:f.in,out:f.out||null};const ci=camEst(f,'in'),co=camEst(f,'out');if(ci||co)o.cam={in:ci,out:co};if(f.mano)o.mano=1;return o}),

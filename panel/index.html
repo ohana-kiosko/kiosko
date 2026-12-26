@@ -197,9 +197,16 @@ const camTxt=f=>!f.cams||!f.cams.length?'':f.cams.some(x=>x.st==='pend')?' · po
 /* Fichajes con las correcciones del dueño aplicadas. */
 function fichajes(){const c=config();const out=[];
   ((EST&&EST.fichajes)||[]).forEach(f=>{const x=c.fix[clave(f)];if(x&&x.x)return;const e=efP(f);
-    if(x)['in','out'].forEach(cp=>{if(!(cp in x))return;const ce=f.cam&&f.cam[cp];if((x.at||0)>=(ce?ce.at||0:0))e[cp]=x[cp]});if(e.mano){e.aMano=1;delete e.mano}const al=c.alias[e.p];if(al==='-')return;if(al){e.orig=e.p;e.p=al}out.push(Object.assign(e,{k:clave(f),corr:!!x}))});
+    if(x)['in','out'].forEach(cp=>{if(!(cp in x))return;const ce=f.cam&&f.cam[cp];if((x.at||0)>=(ce?ce.at||0:0)){e[cp]=x[cp];e['fix_'+cp]=1}});if(e.mano){e.aMano=1;delete e.mano}const al=c.alias[e.p];if(al==='-')return;if(al){e.orig=e.p;e.p=al}out.push(Object.assign(e,{k:clave(f),corr:!!x}))});
   c.nuevos.forEach(n=>out.push(Object.assign({},n,{k:'n|'+n.id,mano:true})));
-  return out.filter(f=>f.in).sort((a,b)=>a.in-b.in)}
+  return margenDia(out.filter(f=>f.in)).sort((a,b)=>a.in-b.in)}
+/* 26 dic 2026 (dueño): «cuando se ficha la entrada… que le cuente 5 minutos antes y al fichar salida 5 minutos después. Pero solo
+   si es el primero que ficha del día y el último». Desde el 26 dic. No se suma si esa hora la corrigió Dirección (ya es la exacta).
+   La salida se suma cuando ya no queda nadie dentro ese día. Misma regla en la tablet. */
+function margenDia(L){const M=5*60000,D0=new Date('2026-12-26T00:00:00').getTime(),G={};
+  L.forEach(f=>{if(!f.in||f.in<D0)return;const d=new Date(f.in).toLocaleDateString('sv-SE');(G[d]=G[d]||[]).push(f)});
+  Object.values(G).forEach(g=>{const a=g.reduce((m,f)=>f.in<m.in?f:m);if(!a.fix_in){a.in-=M;a.margen=(a.margen||'')+'in'}
+    if(g.every(f=>f.out)){const z=g.reduce((m,f)=>f.out>m.out?f:m);if(!z.fix_out){z.out+=M;z.margen=(z.margen||'')+'out'}}});return L}
 const minDe=f=>f.out&&f.out>f.in?Math.round((f.out-f.in)/60000):0;
 /* Precio de la hora de cada camarero (dueño, 12 dic 2026: «Erika a 9 euros la hora… si abro un camarero nuevo le pongo el precio de su
    hora, y si quiero subírselo, se lo retoco»). x.precios = [{desde:'AAAA-MM-DD', eur}]: cada cambio vale desde su fecha, así subir

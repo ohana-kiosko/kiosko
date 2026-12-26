@@ -1306,17 +1306,18 @@ V.cierre=()=>{
     <label class="f">O escribe directamente el total contado<input class="inp" id="ctotal" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0,00"></label>
     <b style="font-size:16px;border-top:1px solid var(--line);padding-top:12px">2. Ventas</b>
     <dl class="kv" style="font-size:17px"><dt>Ventas en efectivo</dt><dd><b>${eur(ef)}</b></dd><dt>Ventas con tarjeta</dt><dd><b>${eur(tj)}</b></dd>${onl?`<dt>Pago online (enlace)</dt><dd>${eur(onl)}</dd>`:''}${ot?`<dt>Otros</dt><dd>${eur(ot)}</dd>`:''}</dl>
+    <!-- 26 dic 2026 (dueño): «dinero en tarjeta, sacas el ticket del TPV, pones lo que hay en tarjeta y tiene que coincidir». -->
+    <label class="f">Total del ticket del datáfono (TPV)<input class="inp" id="tjb" type="number" step="0.01" min="0" inputmode="decimal" style="font-size:20px;font-weight:700" placeholder="0,00"></label>
+    <div id="tjd" class="muted" style="font-size:13px">Tiene que coincidir con las ventas con tarjeta: ${eur(tj)}.</div>
     <div style="background:var(--soft);border-radius:12px;padding:12px 14px"><dl class="kv"><dt>Tendría que haber en el cajón</dt><dd><b>${eur(r2(CAJA.fondo+ef-retiradasCaja()))}</b></dd><dt>Has contado</dt><dd id="contado">—</dd></dl>
       <div class="muted" style="font-size:12.5px;margin-top:4px">Cambio al abrir ${eur(r2(CAJA.fondo-entradasCaja()))}${entradasCaja()?' + cambio metido '+eur(entradasCaja()):''} + ventas en efectivo ${eur(ef)}${retiradasCaja()?' − dinero sacado '+eur(retiradasCaja()):''}.</div>
-      <div id="desc" style="margin-top:8px"></div></div>
+      <div id="desc" style="margin-top:8px"></div><div id="desc2" style="margin-top:8px"></div></div>
     <b style="font-size:16px;border-top:1px solid var(--line);padding-top:12px">3. Dinero que te llevas al sobre</b>
     <input class="inp" id="cret" type="number" step="0.01" min="0" inputmode="decimal" style="font-size:22px;font-weight:700" placeholder="0,00" aria-label="Dinero que te llevas al sobre">
     <div class="cnttot"><span>Se queda de cambio para mañana</span><b id="cdejatot">—</b></div>
     <input type="hidden" id="cdeja" value="">
     <div id="cretd" class="muted" style="font-size:13px"></div>
-    <details><summary style="cursor:pointer;font-size:14px;font-weight:600">Opcional: datáfono, anotación y billetes del sobre</summary><div style="display:flex;flex-direction:column;gap:12px;margin-top:10px">
-      <label class="f">Total del datáfono (el cierre del banco)<input class="inp" id="tjb" type="number" step="0.01" placeholder="${tj.toFixed(2)}"></label>
-      <div id="tjd" class="muted" style="font-size:13px">Debería coincidir con ${eur(tj)}.</div>
+    <details><summary style="cursor:pointer;font-size:14px;font-weight:600">Opcional: anotación y billetes del sobre</summary><div style="display:flex;flex-direction:column;gap:12px;margin-top:10px">
       <label class="f">Anotación al cerrar<textarea class="inp" id="nota" style="min-height:60px;padding:10px" placeholder="Ej.: se rompió un vaso; faltan 2 € de un cambio"></textarea></label>
       <div><b style="font-size:14px">Billetes que metes en el sobre</b><div class="cnt" style="margin-top:8px">${DEN.slice(0,4).map(([l,v],i)=>`<label><b>${l}</b><input type="number" min="0" inputmode="numeric" data-rden="${i}" placeholder="0"><span class="sub" data-sub-rden="${i}"></span></label>`).join('')}</div></div></div></details>
     <button class="btn big pri" id="cerrar">${cierreConfirma?'Pulsa otra vez para confirmar el cierre':'Cerrar caja'}</button>
@@ -1347,7 +1348,12 @@ A.cierre=()=>{
     return;
   }
   const ef=cobradoPor(/^Efectivo/),tj=cobradoPor(/^Tarjeta/);
-  const upd=()=>{const c=contadoCaja();$('#contado').textContent=isNaN(c)?'—':eur(c);if(isNaN(c)){$('#desc').innerHTML='';return}const d=r2(c-(CAJA.fondo+ef-retiradasCaja()));$('#desc').innerHTML=Math.abs(d)<.005?'<div class="status">Cuadra.</div>':`<div class="note">${d>0?'Sobran':'Faltan'} ${eur(Math.abs(d))}. Puedes cerrar igualmente y explicarlo en las notas.</div>`};
+  const upd=()=>{const c=contadoCaja();$('#contado').textContent=isNaN(c)?'—':eur(c);if(isNaN(c)){$('#desc').innerHTML='';return}const d=r2(c-(CAJA.fondo+ef-retiradasCaja()));$('#desc').innerHTML=Math.abs(d)<.005?'<div class="status">Cuadra.</div>':`<div class="note">${d>0?'Sobran':'Faltan'} ${eur(Math.abs(d))}. Puedes cerrar igualmente y explicarlo en las notas.</div>`;junto()};
+  /* Efectivo y tarjeta juntos: si en uno falta lo que en el otro sobra, casi siempre es un cobro marcado con la forma de pago equivocada. */
+  const junto=()=>{const c=contadoCaja(),v=parseFloat(($('#tjb')||{}).value),el=$('#desc2');if(!el)return;if(isNaN(c)||isNaN(v)){el.innerHTML='';return}
+    const de=r2(c-(CAJA.fondo+ef-retiradasCaja())),dt=r2(v-tj),dd=r2(de+dt);
+    if(Math.abs(de)<.005&&Math.abs(dt)<.005){el.innerHTML='';return}
+    el.innerHTML=Math.abs(dd)<.005?`<div class="status">Efectivo y tarjeta juntos cuadran: ${de<0?'falta':'sobra'} ${eur(Math.abs(de))} en efectivo y ${dt>0?'sobra':'falta'} lo mismo en tarjeta. Seguramente un cobro se marcó con la forma de pago equivocada.</div>`:`<div class="note">Efectivo y tarjeta juntos: ${dd>0?'sobran':'faltan'} ${eur(Math.abs(dd))}.</div>`};
   /* Dueño, 21 nov 2026: no se da por hecho que se deja el mismo cambio que al abrir. Se pone lo que se retira al sobre
      (normalmente los billetes grandes) y todo lo demás que hay en el cajón se queda de cambio para la caja siguiente. */
   let retB={};
@@ -1358,7 +1364,7 @@ A.cierre=()=>{
   $$('[data-den]').forEach(i=>i.oninput=()=>{conteo[i.dataset.den]=i.value;pintaSubs(conteo,'data-den');const t=sumaDen(conteo);$('#cnttot').textContent=t?eur(t):'—';upd();sobre()});$('#ctotal').oninput=()=>{const v=parseFloat($('#ctotal').value);if(!isNaN(v))$('#cnttot').textContent=eur(v);upd();sobre()};upd();
   $('#cret').oninput=()=>{retB={};$$('[data-rden]').forEach(x=>x.value='');pintaSubs(retB,'data-rden');sobre()};
   $$('[data-rden]').forEach(x=>x.oninput=()=>{retB[x.dataset.rden]=x.value;pintaSubs(retB,'data-rden');const t=sumaDen(retB);$('#cret').value=t?t.toFixed(2):'';sobre()});sobre();
-  $('#tjb').oninput=e=>{const v=parseFloat(e.target.value);$('#tjd').innerHTML=isNaN(v)?`Debería coincidir con ${eur(tj)}.`:Math.abs(v-tj)<.005?'<span class="pill p-ok">Coincide</span>':`<span class="pill p-warn">Diferencia de ${eur(v-tj)}</span>`};
+  $('#tjb').oninput=e=>{const v=parseFloat(e.target.value);$('#tjd').innerHTML=isNaN(v)?`Tiene que coincidir con las ventas con tarjeta: ${eur(tj)}.`:Math.abs(v-tj)<.005?'<span class="pill p-ok">Coincide con las ventas con tarjeta</span>':`<span class="pill p-warn">${v>tj?'Sobran':'Faltan'} ${eur(Math.abs(v-tj))} en tarjeta</span> El programa tiene ${eur(tj)}.`;junto()};
   if($('#cretira'))$('#cretira').onclick=()=>retiradaEfectivo();
   $$('[data-movq]').forEach(b=>b.onclick=()=>{if(b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='¿Seguro?';setTimeout(()=>{b.dataset.ok='';b.textContent='Quitar'},5000);return}
     const [tp,i]=b.dataset.movq.split(':');if(tp==='sale'){CAJA.retiradas.splice(+i,1)}else{const x=CAJA.entradas[+i];if(x){CAJA.fondo=r2(CAJA.fondo-x.amt);CAJA.entradas.splice(+i,1)}}

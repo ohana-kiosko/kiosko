@@ -1026,26 +1026,40 @@ function vBalance(){return vBalanceMes()}
 function aBalance(){aBalanceMes()}
 
 function vCajas(){
-  const k=EST&&EST.caja;let ahora='';
-  if(VIVO&&VIVO.caja){const vk=VIVO.caja,tot=r2((VIVO.cobros||[]).reduce((x,c)=>x+c.amt,0));
-    ahora=vk.abierta?`<section class="card"><div class="row"><h2 style="margin:0">Caja abierta</h2><span class="sp"></span><span class="pill p-ok">desde las ${hhmm(vk.desde)}</span></div>
-     <div class="row" style="margin-top:8px"><div class="sp"><div class="muted" style="font-size:13px">Vendido hoy · datos ${haceS(VIVO.recibido||VIVO.t)}</div><div style="font:600 22px var(--display)">${eur(tot)}</div></div><button class="btn sm pri" data-tab="directo">Ver en directo</button></div></section>`
-     :`<section class="card"><div class="row"><h2 style="margin:0">Caja cerrada</h2><span class="sp"></span><span class="pill p-mute">${vk.deja!=null?'deja '+eur(vk.deja)+' de cambio':'—'}</span></div></section>`}
-  else if(k&&k.abierta)ahora=`<section class="card"><div class="row"><h2 style="margin:0">Caja abierta</h2><span class="sp"></span><span class="pill p-ok">desde las ${hhmm(k.desde)}</span></div>
-    <p class="muted" style="margin:6px 0 10px">La abrió ${esc(k.por||'—')} con ${eur(k.fondo)} de cambio. Datos de ${hace(EST.t)}.</p>
-    <div class="kpis"><div class="kpi big"><div class="l">Cobrado</div><div class="v">${eur(k.total)}</div></div><div class="kpi"><div class="l">Efectivo</div><div class="v">${eur(k.ef)}</div></div><div class="kpi"><div class="l">Tarjeta</div><div class="v">${eur(k.tj)}</div></div>${k.retirado?`<div class="kpi"><div class="l">Efectivo retirado</div><div class="v">${eur(k.retirado)}</div></div>`:''}${k.pendiente?`<div class="kpi"><div class="l">Cuentas sin cobrar</div><div class="v">${eur(k.pendiente)}</div></div>`:''}</div></section>`;
-  else if(EST)ahora=`<section class="card"><div class="row"><h2 style="margin:0">Caja cerrada</h2><span class="sp"></span><span class="pill p-mute">${k&&k.deja!=null?'deja '+eur(k.deja)+' de cambio':'—'}</span></div></section>`;
+  /* 26 dic 2026 (dueño): «¿por qué no me pones lo que hay en cada día en la caja en directo? La venta, los retirados, el efectivo
+     y el datáfono. Y el descuadre». Arriba la caja de hoy (en directo si está abierta) y debajo una fila por día. */
+  const hoy=ymd(Date.now()),vk=VIVO&&VIVO.caja,k=EST&&EST.caja;
+  const fila=(l,v,b)=>`<dt>${b?'<b>'+l+'</b>':l}</dt><dd>${b?'<b>'+v+'</b>':v}</dd>`;
+  const descTxt=d=>d==null?'—':Math.abs(d)<.005?'<span class="pill p-ok">Cuadra</span>':`<span class="pill ${d>0?'p-warn':'p-bad'}">${d>0?'Sobran ':'Faltan '}${eur(Math.abs(d))}</span>`;
+  const reales=c=>(+c.ventas||0)>0||(+c.cobros||0)>0||c.contado!=null;
+  let ahora='';
+  if(vk&&vk.abierta){const C=VIVO.cobros||[],su=t=>r2(C.filter(c=>tipoPago(c.how)===t).reduce((a,c)=>a+c.amt,0)),ef=su('ef'),tj=su('tj'),ot=su('ot'),tot=r2(ef+tj+ot),ret=r2((VIVO.retiradas||[]).reduce((a,x)=>a+(+x.amt||0),0)),fo=+vk.fondo||0;
+    ahora=`<section class="card"><div class="row"><h2 style="margin:0">Caja de hoy · abierta</h2><span class="sp"></span><span class="pill p-ok">desde las ${hhmm(vk.desde)}</span></div>
+     <dl class="kv" style="margin-top:10px;font-size:16px">${fila('Ventas',eur(tot),1)}${fila('Efectivo',eur(ef))}${fila('Tarjeta (datáfono)',eur(tj))}${ot?fila('Otros',eur(ot)):''}${fila('Retirado',eur(ret))}${fila('Cambio al abrir',eur(fo))}${fila('En el cajón tiene que haber',eur(r2(fo+ef-ret)),1)}${fila('Descuadre','se ve al cerrar la caja')}</dl>
+     <p class="muted" style="margin:8px 0 0;font-size:12.5px">En directo · datos ${haceS(VIVO.recibido||VIVO.t)}.</p></section>`}
+  else{const H=cierres().filter(c=>diaC(c)===hoy&&reales(c));
+    if(H.length){const S=f=>r2(H.reduce((a,c)=>a+(+f(c)||0),0)),dat=H.some(c=>c.datafono!=null)?S(c=>c.datafono):null,cont=H.some(c=>c.contado!=null);
+      ahora=`<section class="card"><div class="row"><h2 style="margin:0">Caja de hoy · cerrada</h2><span class="sp"></span>${descTxt(cont?S(c=>c.desc):null)}</div>
+       <dl class="kv" style="margin-top:10px;font-size:16px">${fila('Ventas',eur(S(c=>c.ventas)),1)}${fila('Efectivo',eur(S(c=>c.ef)))}${fila('Tarjeta (programa)',eur(S(c=>c.tj)))}${fila('Datáfono (ticket del TPV)',dat==null?'no se puso':eur(dat))}${fila('Retirado',eur(S(c=>(+c.retirado||0)+(+c.retDurante||0))))}${fila('Cambio al abrir',eur(H[H.length-1].fondo))}${fila('Contado al cerrar',cont?eur(S(c=>c.contado)):'—')}${fila('Descuadre',descTxt(cont?S(c=>c.desc):null),1)}${fila('Se deja de cambio',eur(H[0].deja))}</dl></section>`}
+    else ahora=`<section class="card"><div class="row"><h2 style="margin:0">Caja de hoy</h2><span class="sp"></span><span class="pill p-mute">sin abrir${vk&&vk.deja!=null?' · hay '+eur(vk.deja)+' de cambio':k&&k.deja!=null?' · hay '+eur(k.deja)+' de cambio':''}</span></div></section>`}
   const L=cierres().filter(c=>diaC(c).slice(0,7)===MES).sort((a,b)=>(b.desde||b.hasta)-(a.desde||a.hasta));
-  const S=(f)=>r2(L.reduce((a,c)=>a+(+f(c)||0),0));
-  const tot={v:S(c=>c.ventas),ef:S(c=>c.ef),tj:S(c=>c.tj),dat:S(c=>c.datafono),sob:S(c=>(+c.retirado||0)+(+c.retDurante||0)),des:S(c=>c.desc)};
+  // Una fila por día (si un día hubo varias cajas, se suman; las vacías no cuentan)
+  const D={};L.filter(reales).forEach(c=>{const d=diaC(c);(D[d]=D[d]||[]).push(c)});
+  const filas=Object.keys(D).sort().reverse().map(d=>{const g=D[d],S=f=>r2(g.reduce((a,c)=>a+(+f(c)||0),0)),cont=g.some(c=>c.contado!=null),dat=g.some(c=>c.datafono!=null)?S(c=>c.datafono):null;
+    return {d,i:cierres().indexOf(g[0]),v:S(c=>c.ventas),ef:S(c=>c.ef),tj:S(c=>c.tj),dat,ret:S(c=>(+c.retirado||0)+(+c.retDurante||0)),des:cont?S(c=>c.desc):null}});
+  const T=f=>r2(filas.reduce((a,x)=>a+(+x[f]||0),0));
+  const tabla=`<section class="card"><div class="nav"><button class="btn sm" id="mp" aria-label="Mes anterior">‹</button><b>${mesTxt(MES)}</b><button class="btn sm" id="mn" aria-label="Mes siguiente" ${MES>=hoy.slice(0,7)?'disabled':''}>›</button></div>
+   <h2 style="margin:12px 0 6px">Caja de cada día</h2>
+   <div class="tw"><table style="width:100%;font-size:14px"><thead><tr><th>Día</th><th class="r">Ventas</th><th class="r">Efectivo</th><th class="r">Tarjeta</th><th class="r">Datáfono</th><th class="r">Retirado</th><th class="r">Descuadre</th></tr></thead><tbody>
+   ${filas.map(x=>`<tr data-ci="${x.i}" style="cursor:pointer"><td>${diaTxt(x.d)}</td><td class="r"><b>${eur(x.v)}</b></td><td class="r">${eur(x.ef)}</td><td class="r">${eur(x.tj)}</td><td class="r">${x.dat==null?'—':eur(x.dat)}</td><td class="r">${eur(x.ret)}</td><td class="r">${descTxt(x.des)}</td></tr>`).join('')||'<tr><td colspan="7" class="muted">No hay cajas este mes.</td></tr>'}
+   ${filas.length?`<tr style="border-top:2px solid var(--line)"><td><b>Total del mes</b></td><td class="r"><b>${eur(T('v'))}</b></td><td class="r"><b>${eur(T('ef'))}</b></td><td class="r"><b>${eur(T('tj'))}</b></td><td class="r">${filas.some(x=>x.dat!=null)?eur(T('dat')):'—'}</td><td class="r"><b>${eur(T('ret'))}</b></td><td class="r">${descTxt(filas.some(x=>x.des!=null)?T('des'):null)}</td></tr>`:''}
+   </tbody></table></div><p class="muted" style="margin:8px 0 0;font-size:12.5px">Toca un día para ver su cierre entero. Tarjeta = lo que apuntó el programa; Datáfono = el total del ticket del TPV que se puso al cerrar.</p></section>`;
   let dia='',lista='';
   L.forEach(c=>{const d=diaC(c);if(d!==dia){dia=d;lista+=`<div class="day">${diaTxt(d)}</div>`}
     const i=cierres().indexOf(c);
     lista+=`<button class="it" data-ci="${i}"><div class="sp"><div class="t">${hhmm(c.desde||c.hasta)}–${cierreTxt(c)} · ${esc(c.cerro||'')}</div><div class="s">Efectivo ${eur(c.ef)} · Tarjeta ${eur(c.tj)}</div></div>
       <div><div class="n">${eur(c.ventas)}</div><div style="text-align:right">${Math.abs(c.desc||0)<.005?'<span class="pill p-ok">Cuadra</span>':`<span class="pill ${c.desc>0?'p-warn':'p-bad'}">${c.desc>0?'+':''}${eur(c.desc)}</span>`}</div></div></button>`});
-  return ahora+`<section class="card"><div class="nav"><button class="btn sm" id="mp" aria-label="Mes anterior">‹</button><b>${mesTxt(MES)}</b><button class="btn sm" id="mn" aria-label="Mes siguiente" ${MES>=ymd(Date.now()).slice(0,7)?'disabled':''}>›</button></div>
-    <div class="kpis" style="margin-top:12px"><div class="kpi big"><div class="l">Ventas</div><div class="v">${eur(tot.v)}</div></div><div class="kpi"><div class="l">Efectivo retirado</div><div class="v">${eur(tot.sob)}</div></div><div class="kpi"><div class="l">Datáfono</div><div class="v">${eur(tot.dat)}</div></div><div class="kpi"><div class="l">Efectivo cobrado</div><div class="v">${eur(tot.ef)}</div></div><div class="kpi"><div class="l">Tarjeta cobrada</div><div class="v">${eur(tot.tj)}</div></div></div></section>
-  ${grafMes(L)}${vPersonal()}<section class="card"><h2>Cierres de caja (${L.length})</h2><div class="list">${lista||'<p class="muted" style="margin:0">No hay cierres este mes.</p>'}</div></section>`}
+  return ahora+tabla+`${grafMes(L)}${vPersonal()}<section class="card"><h2>Cierres de caja (${L.length})</h2><div class="list">${lista||'<p class="muted" style="margin:0">No hay cierres este mes.</p>'}</div></section>`}
 function aCajas(){activaGraf();$$('[data-pper]').forEach(b=>b.onclick=()=>{PPER=b.dataset.pper;lsP('ohp-pper',PPER);pinta()});$('#mp').onclick=()=>{MES=mesMas(MES,-1);pinta()};$('#mn').onclick=()=>{MES=mesMas(MES,1);pinta()};
   $$('[data-ci]').forEach(b=>b.onclick=()=>verCierre(cierres()[+b.dataset.ci]))}
 const DEN=[['50 €',50],['20 €',20],['10 €',10],['5 €',5],['2 €',2],['1 €',1],['0,50 €',.5],['0,20 €',.2],['0,10 €',.1],['0,05 €',.05],['0,02 €',.02],['0,01 €',.01]];

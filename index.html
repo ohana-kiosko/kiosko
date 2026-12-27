@@ -2125,7 +2125,11 @@ const lsS=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 let PANEL=lsJ(PNK,null), CFG=lsJ(CFGK,null), panelSucio=true, panelUlt=+lsJ('ohk-panel-ult',0)||0, panelMsg='', tPanel=0, subiendo=false;
 const esWeb=()=>false;
 async function panelApi(metodo,a,cuerpo){
-  const r=await fetch(PANELAPI+(metodo==='GET'?'?a='+a:''),{method:metodo,cache:'no-store',headers:Object.assign({'Content-Type':'application/json'},PANEL&&PANEL.tok?{'x-tok':PANEL.tok}:{}),body:metodo==='POST'?JSON.stringify(Object.assign({a},cuerpo)):undefined});
+  /* 27 dic 2026: con la red del kiosko, a veces una petición se quedaba colgada para siempre y la tablet dejaba de mandar el directo
+     (el móvil decía «no manda datos desde hace 5 horas» aunque tuviera internet). Ahora cada petición se corta a los 25 s y se reintenta sola. */
+  const ac=typeof AbortController!=='undefined'?new AbortController():null,tm=ac?setTimeout(()=>ac.abort(),25e3):0;let r;
+  try{r=await fetch(PANELAPI+(metodo==='GET'?'?a='+a:''),{method:metodo,cache:'no-store',signal:ac?ac.signal:undefined,headers:Object.assign({'Content-Type':'application/json'},PANEL&&PANEL.tok?{'x-tok':PANEL.tok}:{}),body:metodo==='POST'?JSON.stringify(Object.assign({a},cuerpo)):undefined})}
+  catch(e){throw new Error(e&&e.name==='AbortError'?'El servidor tarda demasiado; se vuelve a intentar.':'Sin conexión con internet.')}finally{clearTimeout(tm)}
   const j=await r.json().catch(()=>({error:'Sin conexión con internet.'}));
   if(!r.ok){const e=new Error(j.error||('Error '+r.status));e.status=r.status;if(r.status===401&&a!=='entrar'){PANEL=null;lsS(PNK,null)}throw e}return j}
 function datosPanel(){
@@ -2162,11 +2166,11 @@ function datosVivo(){
   const ped={};try{const L=pedidoLines();Object.keys(L).forEach(k=>ped[k]=L[k].map(r=>({k:r.k||null,nm:r.nm,q:r.q,hay:r.hay,who:r.by?r.by.who:null,t:r.by?r.by.t:null})))}catch(e){}
   return {t:Date.now(),caja:datosPanel().caja,cobros:COBROS.slice(-600).map(c=>({t:c.t,amt:r2(+c.amt||0),how:c.how,who:c.who,acc:c.acc==null?'':String(c.acc)})),top,cuentas,dentro,
     retiradas:(CAJA&&CAJA.abierta&&CAJA.retiradas)||[],mg:(()=>{try{return margenDe(SALES)}catch(e){return null}})(),pedidos:ped,provs:provs().map(p=>({nm:p.nm,tel:p.tel||''}))}}
-async function subeVivo(forzar){if(!PANEL||vivoSub||navigator.onLine===false)return;
+let vivoSubT=0;async function subeVivo(forzar){if(vivoSub&&Date.now()-vivoSubT>60e3)vivoSub=false;if(!PANEL||vivoSub||navigator.onLine===false)return;
   let d;try{d=datosVivo()}catch(e){return}const h=JSON.stringify(Object.assign({},d,{t:0}));
   /* 19 dic 2026 (dueño: «quiero que mande datos en directo»): con Redis, aunque no cambie nada, manda señal cada 2 min para que el móvil vea que la tablet sigue conectada. */
   if(h===vivoHash&&!forzar&&!(VIVO_MODO==='redis'&&Date.now()-vivoUlt>120e3))return;if(!forzar&&Date.now()-vivoUlt<vivoCada())return;
-  vivoSub=true;try{const r=await panelApi('POST','vivo',{datos:d});vivoHash=h;vivoUlt=Date.now();
+  vivoSub=true;vivoSubT=Date.now();try{const r=await panelApi('POST','vivo',{datos:d});vivoHash=h;vivoUlt=Date.now();
     if(r.modo&&r.modo!==VIVO_MODO){VIVO_MODO=r.modo;lsS('ohk-vivo-modo',r.modo)}
     if(VIVO_MODO!=='redis'){const c=vivoCupo();c.n++;lsS('ohk-vivo-n',c)}}catch(e){}finally{vivoSub=false}}
 /* Teléfonos de proveedores puestos desde el móvil (config.provTel) y pedidos enviados desde el móvil (config.enviados). */
@@ -2176,7 +2180,7 @@ function aplicaProvs(){
     STOCK[k].pv=pv;FALTAS.forEach(f=>{if(f.k===k)f.pv=pv});cambio=true;if(!provDe(pv))PROVS.push({nm:pv,tel:''})});if(cambio){try{guardar()}catch(e){}}}
   const t=CFG&&CFG.provTel;if(!t||typeof t!=='object')return;Object.entries(t).forEach(([n,tel])=>{const p=provDe(n);if(p)p.tel=String(tel||'');else if(n)PROVS.push({nm:n,tel:String(tel||'')})})}
 function envMovil(pv){const e=CFG&&CFG.enviados&&CFG.enviados[pv];return e&&Date.now()-e.t<4*864e5?`<span class="pill p-ok">Enviado desde el móvil ${esc(cuandoTxt(e.t))}</span>`:''}
-async function subePanel(){if(!PANEL||subiendo||navigator.onLine===false)return;subiendo=true;
+let subiendoT=0;async function subePanel(){if(subiendo&&Date.now()-subiendoT>90e3)subiendo=false;if(!PANEL||subiendo||navigator.onLine===false)return;subiendo=true;subiendoT=Date.now();
   try{await panelApi('POST','subir',{datos:datosPanel()});panelSucio=false;panelUlt=Date.now();lsS('ohk-panel-ult',panelUlt);panelMsg=''}
   catch(e){panelMsg=e.message}finally{subiendo=false}}
 function encola(id,tipo,t){marcaPanel(true)}

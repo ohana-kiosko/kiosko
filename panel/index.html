@@ -991,6 +991,13 @@ function fichaCal(d){const hoy=ymd(Date.now()),U=umbrales(),D=datosDias().D,y=D[
   hoja(`<div class="row"><h3>${esc(diaTxt(d))} ${d.slice(0,4)}</h3><button class="btn sm" data-x>Cerrar</button></div>
    <div class="row" style="gap:6px">${etiquetas}</div>
    ${fu?`<section class="card"><label style="display:flex;gap:10px;align-items:center;font-weight:700;font-size:17px"><input type="checkbox" id="ffc" style="width:22px;height:22px" ${x.cerrado?'checked':''}> Ese día no abrimos (cerrado)</label><button class="btn pri" id="ffcok" style="margin-top:10px;width:100%">Guardar</button></section>`:''}
+   ${(()=>{/* 27 dic 2026 (dueño): «poder tocar la agenda cada día y poner 1 horario del kiosko y 2 horario de cada camarero». */
+     const CA=cams().filter(c=>c.activo!==false);
+     return `<section class="card" style="display:flex;flex-direction:column;gap:10px"><h2 style="margin:0">Horario de este día</h2>
+      <div><b style="font-size:15px">Kiosko</b><div style="display:grid;grid-template-columns:56px minmax(0,1fr) 14px minmax(0,1fr);gap:6px;margin-top:6px;align-items:center"><span>Abre</span><input class="inp" type="time" id="hkab" value="${esc(x.abre||'')}" style="min-width:0;padding:8px 6px"><span>a</span><input class="inp" type="time" id="hkci" value="${esc(x.cierra||'')}" style="min-width:0;padding:8px 6px"></div></div>
+      <div><b style="font-size:15px">Camareros</b> <span class="muted" style="font-size:12.5px">(vacío = libre ese día)</span>
+      ${CA.map(c=>{const td=turnosDia(c.id,d),t0=(td.t||[])[0]||['',''];return `<div style="display:grid;grid-template-columns:56px minmax(0,1fr) 14px minmax(0,1fr);gap:6px;margin-top:6px;align-items:center"><span style="font-weight:600;overflow:hidden;text-overflow:ellipsis">${esc(c.nm)}</span><input class="inp" type="time" data-hce="${esc(c.id)}" value="${esc(t0[0])}" data-ini="${esc(t0[0])}" style="min-width:0;padding:8px 6px"><span>a</span><input class="inp" type="time" data-hcs="${esc(c.id)}" value="${esc(t0[1])}" data-ini="${esc(t0[1])}" style="min-width:0;padding:8px 6px"></div>${td.vac?'<div class="muted" style="font-size:12px;margin-left:62px">de vacaciones</div>':''}`}).join('')}</div>
+      <p class="muted" style="font-size:12.5px;margin:0">Solo cambia este día. El horario fijo de cada uno sigue igual los demás días. Se guarda con el botón «Guardar» de abajo.</p></section>`})()}
    ${fu?(pr?`<section class="card"><h2>Previsión</h2><div class="kpis"><div class="kpi" style="background:${VAL[pr.val][2]}"><div class="l">Día</div><div class="v" style="color:${VAL[pr.val][1]}">${VAL[pr.val][0]}</div></div><div class="kpi"><div class="l">Caja esperada</div><div class="v">${eur(Math.round(pr.v))}</div></div><div class="kpi"><div class="l">Camareros que harán falta</div><div class="v">${pr.n}</div></div></div>
       <p class="muted" style="font-size:12.5px;margin:6px 0 0">${pr.como==='ap'?'Lo que apuntaste en esos días.':pr.como==='vol'?`Por volumen: unos ${eur(Math.round(eurCam().e))} de caja por camarero.`:'Los que ficharon esos días.'}${pr.anio?' Mira el mismo momento del año pasado.':''}</p>
       <p class="muted" style="font-size:13px;margin:8px 0 4px">Sale de ${pr.L.length} ${pr.L.length===1?'día parecido':'días parecidos'}:</p>
@@ -1017,9 +1024,14 @@ function fichaCal(d){const hoy=ymd(Date.now()),U=umbrales(),D=datosDias().D,y=D[
     o.querySelectorAll('[data-fv]').forEach(b=>b.onclick=()=>{val=val===b.dataset.fv?'':b.dataset.fv;o.querySelectorAll('[data-fv]').forEach(z=>{const on=z.dataset.fv===val,[t,c,bg]=VAL[z.dataset.fv];z.style.cssText='flex:1;'+(on?`background:${bg};border-color:${c};color:${c};font-weight:800`:'')})});
     o.querySelectorAll('[data-ft]').forEach(b=>b.onclick=()=>{tie=tie===b.dataset.ft?'':b.dataset.ft;o.querySelectorAll('[data-ft]').forEach(z=>{z.style.cssText='flex:1;'+(z.dataset.ft===tie?'border-color:var(--accent);font-weight:800':'')})});
     const fcok=o.querySelector('#ffcok');if(fcok)fcok.onclick=()=>o.querySelector('#fok').click();
-    o.querySelector('#fok').onclick=async()=>{const datos={val,tiempo:tie,festivo:o.querySelector('#ffe').checked,nota:o.querySelector('#fno').value};if(fu){datos.cam=cam;datos.horas=horas}else if(camTocado||x.cam!=null)datos.cam=cam;
+    o.querySelector('#fok').onclick=async()=>{const datos={val,tiempo:tie,festivo:o.querySelector('#ffe').checked,nota:o.querySelector('#fno').value,abre:o.querySelector('#hkab').value,cierra:o.querySelector('#hkci').value};if(fu){datos.cam=cam;datos.horas=horas}else if(camTocado||x.cam!=null)datos.cam=cam;
+      /* Turnos de cada camarero solo para este día (config.horDia), igual que «Solo ese día» de su ficha. */
+      let turnoMal='';const cambios=[];o.querySelectorAll('[data-hce]').forEach(e=>{const id=e.dataset.hce,s=o.querySelector(`[data-hcs="${id}"]`),a=e.value,b=s.value;
+        if(a===e.dataset.ini&&b===s.dataset.ini)return;if((a&&!b)||(!a&&b)||(a&&b&&b<=a)){turnoMal=nombre(id);return}cambios.push([id,a&&b?[[a,b]]:[]])});
+      if(turnoMal){toast('Revisa el turno de '+turnoMal+': pon entrada y salida, o deja las dos vacías.');return}
+      if(cambios.length){const c=config();c.horDia=c.horDia||{};cambios.forEach(([id,t])=>{c.horDia[id+'|'+d]={t,t0:Date.now()}});if(!(await guardaUno('Turnos guardados.')))return}
       const fc=o.querySelector('#ffc');if(fc&&fc.checked){datos.cerrado=1;datos.cam=0}
-      const vacio=!val&&!tie&&!datos.festivo&&!datos.nota.trim()&&!fu&&datos.cam==null;
+      const vacio=!val&&!tie&&!datos.festivo&&!datos.nota.trim()&&!fu&&datos.cam==null&&!datos.abre&&!datos.cierra;
       try{const r=await api('POST','dia',{f:d,datos:vacio?null:datos});DIAS=r.dias||DIAS;toast('Guardado.');cierra();pinta()}catch(e){toast('No se pudo guardar: '+e.message)}}})}
 
 function vBalance(){return vBalanceMes()}

@@ -105,7 +105,29 @@ async function creaEnlace(E, acc, accId, amt, por) {
   E.lista = E.lista.filter(e => e.st === 'activo' || !e.aplicado || Date.now() - (e.pagado || e.anulado || e.t) < 60 * 864e5).slice(-500);
   return { id, url: pl.url, amt: amt / 100, test: !pl.livemode };
 }
+// 27 dic 2026: el almacén de Vercel (Blob, plan gratis) llegó a su límite de operaciones y dejó de leer y guardar
+// («No se pudo leer el almacén (403)»): no se podían modificar pedidos ni llegaban las cajas al móvil. Desde hoy todo se guarda
+// en la base Redis (Upstash, gratis y con mucho más margen), que ya se usaba para el directo. La primera vez que se lee algo que
+// no está en Redis se copia del almacén viejo si se puede; lo que no se pueda leer aún se recupera luego con a:'migra' (dueño).
+const KB = r => 'kb:' + r;
 async function leer(ruta) {
+  if (!hayRedis()) return leerBlob(ruta);
+  const v = await redis(['GET', KB(ruta)]);
+  if (v != null) return JSON.parse(v);
+  try { const o = await leerBlob(ruta); if (o != null) await redis(['SET', KB(ruta), JSON.stringify(o)]); return o; }
+  catch (e) {
+    console.error('Almacén viejo', ruta, e.message);
+    // Sin la configuración no se puede trabajar (camareros, claves): mejor error que empezar con una vacía y pisarla.
+    if (ruta === 'kiosko/config.json') throw e;
+    return null;
+  }
+}
+async function escribir(ruta, obj) {
+  if (!hayRedis()) return escribirBlob(ruta, obj);
+  await redis(['SET', KB(ruta), JSON.stringify(obj)]);
+  return true;
+}
+async function leerBlob(ruta) {
   const t = tokBlob();
   const r = await fetch('https://' + tienda(t) + '.private.blob.vercel-storage.com/' + ruta + '?cache=0', { headers: { authorization: 'Bearer ' + t } });
   if (r.status === 404) return null;
@@ -113,7 +135,7 @@ async function leer(ruta) {
   return r.json();
 }
 
-async function escribir(ruta, obj) {
+async function escribirBlob(ruta, obj) {
   const t = tokBlob();
   const r = await fetch(API_BLOB + '?pathname=' + encodeURIComponent(ruta), {
     method: 'PUT',
@@ -528,6 +550,37 @@ module.exports = async (req, res) => {
     //   ids  = {clave: {id: elemento | null}}           (listas con id: camareros, horario, nuevos, pagos…)
     // Devuelve la configuración completa ya guardada. Cada guardado queda apuntado en kiosko/config-log.json y se guardan copias
     // de las 10 últimas versiones (kiosko/config-copias.json) para poder recuperar algo perdido.
+    // Pone la configuración en Redis cuando aún no hay ninguna (27 dic 2026, cambio de almacén). Nunca pisa una que ya exista.
+    if (b.a === 'semilla' && q === 'dueno') {
+      if (!hayRedis()) return res.status(400).json({ error: 'No hay base Redis' });
+      const c = b.config;
+      if (!c || typeof c !== 'object' || !Array.isArray(c.camareros) || !c.camareros.length) return res.status(400).json({ error: 'Datos no válidos' });
+      if (await redis(['GET', KB('kiosko/config.json')])) return res.status(409).json({ error: 'Ya hay configuración guardada' });
+      await redis(['SET', KB('kiosko/config.json'), JSON.stringify(c)]);
+      return res.status(200).json({ ok: true });
+    }
+    // Recupera lo del almacén viejo cuando vuelva a poder leerse, juntándolo con lo nuevo (no borra nada de lo nuevo).
+    if (b.a === 'migra' && q === 'dueno') {
+      const hecho = {};
+      const porId = (v, n) => { const L = (n && Array.isArray(n.lista)) ? n.lista : [], ids = new Set(L.map(x => x && x.id)); return Object.assign({}, v, n || {}, { lista: (v.lista || []).filter(x => x && !ids.has(x.id)).concat(L) }); };
+      for (const ruta of ['kiosko/dias.json', 'kiosko/registros.json', 'kiosko/tablon.json', 'kiosko/enlaces.json', 'kiosko/estado.json', 'kiosko/config-log.json', 'kiosko/config-copias.json']) {
+        try {
+          const viejo = await leerBlob(ruta); if (!viejo) { hecho[ruta] = 'no había'; continue; }
+          const nv = JSON.parse((await redis(['GET', KB(ruta)])) || 'null');
+          let r;
+          if (!nv) r = viejo;
+          else if (ruta === 'kiosko/dias.json') r = Object.assign({}, viejo, nv);
+          else if (ruta === 'kiosko/estado.json') {
+            const hs = new Set((nv.cierres || []).map(x => +x.hasta)), fs = new Set((nv.fichajes || []).map(f => f.p + '|' + f.in));
+            r = Object.assign({}, nv, { cierres: (nv.cierres || []).concat((viejo.cierres || []).filter(x => x && !hs.has(+x.hasta))),
+              fichajes: (viejo.fichajes || []).filter(f => f && !fs.has(f.p + '|' + f.in)).concat(nv.fichajes || []) });
+          } else if (Array.isArray(viejo.lista)) r = porId(viejo, nv);
+          else r = nv;
+          await redis(['SET', KB(ruta), JSON.stringify(r)]); hecho[ruta] = 'ok';
+        } catch (e) { hecho[ruta] = 'error: ' + e.message; }
+      }
+      return res.status(200).json({ ok: true, hecho });
+    }
     if (b.a === 'configCambios' && q === 'dueno') {
       if (JSON.stringify(b).length > 400000) return res.status(413).json({ error: 'Demasiados datos de una vez' });
       const antes = (await leer('kiosko/config.json')) || {};

@@ -249,13 +249,17 @@ function difCfg(a,b){a=a||{};b=b||{};const P={set:{},del:[],obj:{},ids:{}};let n
 function aplicaP(c,P){if(!P)return c;Object.entries(P.set||{}).forEach(([k,v])=>c[k]=copiaJ(v));(P.del||[]).forEach(k=>delete c[k]);
   Object.entries(P.obj||{}).forEach(([k,m])=>{if(!esObj(c[k]))c[k]={};Object.entries(m).forEach(([s,v])=>{if(v===null)delete c[k][s];else c[k][s]=copiaJ(v)})});
   Object.entries(P.ids||{}).forEach(([k,m])=>{const L=Array.isArray(c[k])?c[k]:[];Object.entries(m).forEach(([id,v])=>{const i=L.findIndex(x=>x&&x.id===id);if(v===null){if(i>=0)L.splice(i,1)}else if(i>=0)L[i]=copiaJ(v);else L.push(copiaJ(v))});c[k]=L});return c}
-const pendGuardado=()=>{try{return JSON.parse(localStorage.getItem('ohp-pend')||'null')}catch(e){return null}};
-const ponPend=P=>{try{if(P)localStorage.setItem('ohp-pend',JSON.stringify(P));else localStorage.removeItem('ohp-pend')}catch(e){}};
+/* 28 dic 2026: con el almacén caído (27 dic) el móvil no pudo cargar la configuración y aun así guardó una «por defecto»; al volver el
+   servidor la mandó encima y borró turnos, claves, sueldos y correcciones de horas. Ahora lo pendiente lleva la configuración sobre la que
+   se hizo (b) y sin ella no se aplica; y sin configuración cargada del servidor no se guarda nada. */
+const pendGuardado=()=>{try{const P=JSON.parse(localStorage.getItem('ohp-pend')||'null');return P&&P.b?P:null}catch(e){return null}};
+const ponPend=P=>{try{if(P&&CFG0&&CFG0.t)localStorage.setItem('ohp-pend',JSON.stringify(Object.assign({},P,{b:CFG0.t})));else localStorage.removeItem('ohp-pend')}catch(e){}};
 /* Llega la configuración del servidor: lo que el móvil tenía cambiado y sin confirmar se vuelve a poner encima. */
 function recibeCfg(S){const desdeMovil=!CFG0,P=CFG0?difCfg(CFG||{},CFG0):pendGuardado();CFG0=copiaJ(S);ponCFG(aplicaP(copiaJ(S),P));const R=difCfg(CFG,CFG0);ponPend(R);if(!R)ERRG='';
   else if(desdeMovil&&!guardandoN)setTimeout(()=>guardaCfg('Guardado lo que se quedó sin guardar.'),300)}
 function guardaCfg(msg){guardandoN++;const p=colaG.then(()=>guardaUno(msg)).finally(()=>{guardandoN--});colaG=p.catch(()=>{});return p}
-async function guardaUno(msg){const c=config(),P=difCfg(c,CFG0||{});if(!P){ERRG='';ponPend(null);if(msg)toast(msg);pinta();return true}
+async function guardaUno(msg){if(!CFG0){ERRG='No se ha podido cargar la configuración del servidor, así que no se guarda nada para no estropearla. Pulsa «Actualizar» y vuelve a intentarlo.';toast(ERRG);pinta();return false}
+  const c=config(),P=difCfg(c,CFG0);if(!P){ERRG='';ponPend(null);if(msg)toast(msg);pinta();return true}
   ponPend(P);try{const r=await api('POST','configCambios',Object.assign({base:CFG0&&CFG0.t,disp:/Android/i.test(navigator.userAgent)?'Android':/iPhone|iPad/i.test(navigator.userAgent)?'iPhone':'otro'},P));
     if(!r||!r.config)throw new Error('El servidor no ha confirmado el guardado');recibeCfg(r.config);ERRG='';toast(msg||'Guardado.');pinta();return true}
   catch(e){ERRG=e.message||'sin conexión';pinta();return false}}

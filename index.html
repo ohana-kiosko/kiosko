@@ -1364,14 +1364,24 @@ A.cierre=()=>{
     el.innerHTML=Math.abs(dd)<.005?`<div class="status">Efectivo y tarjeta juntos cuadran: ${de<0?'falta':'sobra'} ${eur(Math.abs(de))} en efectivo y ${dt>0?'sobra':'falta'} lo mismo en tarjeta. Seguramente un cobro se marcó con la forma de pago equivocada.</div>`:`<div class="note">Efectivo y tarjeta juntos: ${dd>0?'sobran':'faltan'} ${eur(Math.abs(dd))}.</div>`};
   /* Dueño, 21 nov 2026: no se da por hecho que se deja el mismo cambio que al abrir. Se pone lo que se retira al sobre
      (normalmente los billetes grandes) y todo lo demás que hay en el cajón se queda de cambio para la caja siguiente. */
-  let retB={};
-  function sobre(){const c=contadoCaja(),r=parseFloat($('#cret').value)||0,d=$('#cretd'),t=$('#cdejatot'),h=$('#cdeja');if(!t)return;
+  let retB={},retTocado=false;
+  /* 29 dic 2026 (dueño): «quítame el descuadre que arrastra el kiosko. Cuando se cierra una caja no se arrastra descuadre».
+     Lo que sobra al cerrar va al sobre y no se queda de cambio para el día siguiente. Si en el último cierre sobró dinero y se quedó en
+     el cajón (no se llevó al sobre), también va al sobre en este cierre. Se puede poner más; lo que falta no se arrastra porque cada
+     caja empieza con lo que de verdad hay al abrir. */
+  const arrastre=(()=>{const p=HIST.filter(h=>h&&h[7]&&h[7].hasta&&h[7].hasta<=CAJA.desde).sort((a,b)=>b[7].hasta-a[7].hasta)[0];if(!p)return 0;const x=p[7],dsc=+p[4]||0;
+    return dsc>.005?r2(Math.max(0,dsc-(+x.retirado||0))):0})();
+  const minSobre=c=>{const so=r2(c-(CAJA.fondo+ef-retiradasCaja()));return Math.min(c,r2(Math.max(0,so)+arrastre))};
+  function sobre(){const c=contadoCaja(),d=$('#cretd'),t=$('#cdejatot'),h=$('#cdeja');if(!t)return;
     if(isNaN(c)){t.textContent='—';h.value='';d.textContent='Cuenta primero el efectivo del cajón (paso 1). Lo que no retires se queda de cambio para mañana.';return}
-    const dj=r2(c-r);h.value=dj;t.textContent=eur(dj);
-    d.innerHTML=dj<0?`<span class="pill p-bad">Retiras más de lo que hay</span> En el cajón hay ${eur(c)}.`:`${eur(c)} contado − ${eur(r)} al sobre = <b>${eur(dj)}</b> de cambio para mañana.`}
+    const m=minSobre(c);if(!retTocado)$('#cret').value=m>0?m.toFixed(2):'';
+    const r=parseFloat($('#cret').value)||0,dj=r2(c-r);h.value=dj;t.textContent=eur(dj);
+    const so=r2(Math.max(0,c-(CAJA.fondo+ef-retiradasCaja())));
+    const aviso=m>0?`<div style="margin-top:6px">${so>0?`Sobran ${eur(so)} hoy`:''}${so>0&&arrastre?' y ':''}${arrastre?`${eur(arrastre)} sobraron en el último cierre y se quedaron en el cajón`:''}: ${eur(m)} van al sobre para que no pasen al cambio de mañana.${r<m-.005?' <span class="pill p-warn">Al sobre tiene que ir al menos '+eur(m)+'</span>':''}</div>`:'';
+    d.innerHTML=(dj<0?`<span class="pill p-bad">Retiras más de lo que hay</span> En el cajón hay ${eur(c)}.`:`${eur(c)} contado − ${eur(r)} al sobre = <b>${eur(dj)}</b> de cambio para mañana.`)+aviso}
   $$('[data-den]').forEach(i=>i.oninput=()=>{conteo[i.dataset.den]=i.value;pintaSubs(conteo,'data-den');const t=sumaDen(conteo);$('#cnttot').textContent=t?eur(t):'—';upd();sobre()});$('#ctotal').oninput=()=>{const v=parseFloat($('#ctotal').value);if(!isNaN(v))$('#cnttot').textContent=eur(v);upd();sobre()};upd();
-  $('#cret').oninput=()=>{retB={};$$('[data-rden]').forEach(x=>x.value='');pintaSubs(retB,'data-rden');sobre()};
-  $$('[data-rden]').forEach(x=>x.oninput=()=>{retB[x.dataset.rden]=x.value;pintaSubs(retB,'data-rden');const t=sumaDen(retB);$('#cret').value=t?t.toFixed(2):'';sobre()});sobre();
+  $('#cret').oninput=()=>{retTocado=true;retB={};$$('[data-rden]').forEach(x=>x.value='');pintaSubs(retB,'data-rden');sobre()};
+  $$('[data-rden]').forEach(x=>x.oninput=()=>{retTocado=true;retB[x.dataset.rden]=x.value;pintaSubs(retB,'data-rden');const t=sumaDen(retB);$('#cret').value=t?t.toFixed(2):'';sobre()});sobre();
   $('#tjb').oninput=e=>{const v=parseFloat(e.target.value);$('#tjd').innerHTML=isNaN(v)?`Tiene que coincidir con las ventas con tarjeta: ${eur(tj)}.`:Math.abs(v-tj)<.005?'<span class="pill p-ok">Coincide con las ventas con tarjeta</span>':`<span class="pill p-warn">${v>tj?'Sobran':'Faltan'} ${eur(Math.abs(v-tj))} en tarjeta</span> El programa tiene ${eur(tj)}.`;junto()};
   if($('#cretira'))$('#cretira').onclick=()=>retiradaEfectivo();
   $$('[data-movq]').forEach(b=>b.onclick=()=>{if(b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='¿Seguro?';setTimeout(()=>{b.dataset.ok='';b.textContent='Quitar'},5000);return}

@@ -521,10 +521,11 @@ function pagaExtra(id,despues){const x=camDe(id),S=saldoExtra(id),hoy=ymd(Date.n
     <label class="f">Nota (opcional)<input class="inp" id="pnota" type="text" maxlength="120" placeholder="Por ejemplo: para tabaco"></label>
     <label class="f">Fecha del pago<input class="inp" id="pd" type="date" value="${hoy}" max="${hoy}"></label></section>`,(o,cierra)=>{
     const q=s=>o.querySelector(s),cant=()=>{const v=parseFloat(String(q('#pe').value).replace(',','.'));return isFinite(v)?r2(v):0};
-    q('#pe').oninput=()=>{const e=cant(),b=q('#potra'),bt=q('#ptodo');bt.disabled=e>0;bt.style.opacity=e>0?.4:1;
+    q('#pe').oninput=()=>{const e=cant(),b=q('#potra'),bt=q('#ptodo');bt.disabled=e>0;bt.style.opacity=e>0?.4:1;verde(b,false);
       if(!(e>0)){q('#pv').innerHTML='Se descuenta de lo que le debes y el resto sigue pendiente.';b.disabled=true;b.textContent='Pagar esta cantidad';return}
       if(e>tot+.005){q('#pv').innerHTML=`<span class="err">Es más de lo que le debes (${eur(tot)}).</span>`;b.disabled=true;b.textContent='Pagar esta cantidad';return}
-      q('#pv').innerHTML=`Le pagas <b>${eur(e)}</b>. Le seguirás debiendo <b>${eur(r2(tot-e))}</b>.`;b.disabled=false;b.textContent='Pagar '+eur(e)};
+      q('#pv').innerHTML=`Le pagas <b>${eur(e)}</b>. Le seguirás debiendo <b>${eur(r2(tot-e))}</b>.`;b.disabled=false;b.textContent='Pagar '+eur(e);verde(b,true)};
+    const verde=(b,on)=>{b.style.background=on?'#1F9D5A':'';b.style.color=on?'#fff':'';b.style.borderColor=on?'#1F9D5A':''};
     const paga=async(importe,btn,txt)=>{const c=config(),at=q('#pd').value,S2=saldoExtra(id),t2=r2(S2.saldo/60*pr);
       if(!at){toast('Pon la fecha del pago.');return}if(!(importe>0)){toast('Pon la cantidad.');return}if(importe>t2+.005){toast('Es más de lo que le debes ('+eur(t2)+').');return}
       const min=Math.abs(importe-t2)<.005?S2.saldo:Math.min(S2.saldo,Math.round(importe/pr*60));

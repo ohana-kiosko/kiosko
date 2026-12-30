@@ -1166,6 +1166,13 @@ const pintaSubs=(o,attr)=>{DEN.forEach(([l,v],i)=>{const e=document.querySelecto
 /* Dueño, 23 nov 2026: «retirada de efectivo» durante el servicio. Cualquiera la marca (con su clave): se apunta en la caja
    abierta, abre el cajón, imprime un papelito para el sobre y al cerrar se descuenta de lo que tendría que haber. */
 const retiradasCaja=()=>r2(((CAJA&&CAJA.retiradas)||[]).reduce((a,x)=>a+(+x.amt||0),0));
+/* 30 dic 2026 (dueño): «cuando se retira efectivo y se cierra caja, el programa no cuenta el efectivo que se queda, no resta lo retirado
+   y al día siguiente aparece como cambio todo el efectivo del día anterior». Pasaba porque se contaba el cajón y DESPUÉS se apuntaba
+   «Sacar dinero» (28 dic 19:34 y 29 dic 19:31). Ahora se guarda cuándo se empezó a contar (tConteo): lo sacado después de contar
+   estaba dentro al contar, así que no cambia el descuadre y se resta del cambio que se queda, igual que lo que se lleva al sobre. */
+let tConteo=null;
+const retDespues=()=>tConteo?r2(((CAJA&&CAJA.retiradas)||[]).filter(x=>x.t>tConteo).reduce((a,x)=>a+(+x.amt||0),0)):0;
+const retAntes=()=>r2(retiradasCaja()-retDespues());
 /* Dueño, 19 dic 2026: «simplificar la forma de hacer caja… al igual que hacemos retiradas, también tengo que poder aumentar el fondo».
    Todo el dinero que entra o sale del cajón fuera de las ventas va en una sola lista: «Sacar dinero» y «Meter cambio». Sin clave:
    lo apunta quien está en la tablet. El cambio que se mete se suma al fondo (como antes) y además queda en CAJA.entradas. */
@@ -1266,7 +1273,7 @@ function eliminaCajaAbierta(){if(!esAdmin()||!(CAJA&&CAJA.abierta))return;const 
   SALES.forEach(x=>devuelveAlmacen(x[1],+x[2]||0));
   ACCS.slice().forEach(n=>{const a=ACC[n];if(!a||n===QUICK)return;if(a.paidAt&&a.paidAt>=desde-1){ACCS=ACCS.filter(x=>x!==n);delete ACC[n]}else if(a.paid>0&&!a.paidAt){a.paid=0;a.parts=[]}});
   ACC[QUICK]={items:{},paid:0,parts:[],donde:'',opened:Date.now(),billed:{},hidden:false};cur=QUICK;
-  SALES=[];COBROS=[];conteo={};conteoA=Object.assign({},CAJA.billetes||{});cierreHecho=false;cierreConfirma=false;
+  SALES=[];COBROS=[];conteo={};tConteo=null;conteoA=Object.assign({},CAJA.billetes||{});cierreHecho=false;cierreConfirma=false;
   CAJA={abierta:false,deja:CAJA.fondo||0,billetes:CAJA.billetes&&Object.keys(CAJA.billetes).length?CAJA.billetes:null};
   tpvMsg='';guardar();marcaPanel(true);try{subeVivo(true)}catch(e){}render()}
 function eliminaCajaCerrada(hi){if(!esAdmin())return;const h=HIST[hi];if(!h)return;const x=h[7]||{};
@@ -1304,7 +1311,7 @@ V.cierre=()=>{
   <!-- 24 dic 2026 (dueño): «la cosa es muy sencilla… contar las monedas… y luego ventas en efectivo, venta con tarjetas y ya está. Y esto tiene que cuadrar». Todo en una sola tarjeta. -->
   <section class="card" style="max-width:860px"><h2>Cerrar caja</h2><div class="bd" style="display:flex;flex-direction:column;gap:14px">
     <b style="font-size:16px">1. Cuenta el dinero que hay ahora en el cajón</b>
-    ${(()=>{const R=(CAJA.retiradas||[]).filter(r=>Date.now()-r.t<30*60e3);return R.length?`<div class="note" style="font-size:15px">Hace poco se apuntó <b>«Sacar dinero» de ${eur(R.reduce((a,r)=>a+(+r.amt||0),0))}</b> (${R.map(r=>hhmm(r.t)).join(', ')}). Ese dinero ya no tiene que estar en el cajón: cuenta <b>sin él</b>. Si todavía está dentro, quita esa salida en «Dinero que entra y sale del cajón» y ponlo en el paso 3.</div>`:''})()}
+    ${(()=>{const R=(CAJA.retiradas||[]).filter(r=>Date.now()-r.t<30*60e3&&!(tConteo&&r.t>tConteo));return R.length?`<div class="note" style="font-size:15px">Hace poco se apuntó <b>«Sacar dinero» de ${eur(R.reduce((a,r)=>a+(+r.amt||0),0))}</b> (${R.map(r=>hhmm(r.t)).join(', ')}). Ese dinero ya no tiene que estar en el cajón: cuenta <b>sin él</b>. Si todavía está dentro, quita esa salida en «Dinero que entra y sale del cajón» y ponlo en el paso 3.</div>`:''})()}
     ${gridDen(conteo,'data-den')}
     <div class="cnttot"><span>Total contado</span><b id="cnttot">${sumaDen(conteo)?eur(sumaDen(conteo)):'—'}</b></div>
     <label class="f">O escribe directamente el total contado<input class="inp" id="ctotal" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0,00"></label>
@@ -1313,8 +1320,9 @@ V.cierre=()=>{
     <!-- 26 dic 2026 (dueño): «dinero en tarjeta, sacas el ticket del TPV, pones lo que hay en tarjeta y tiene que coincidir». -->
     <label class="f">Total del ticket del datáfono (TPV)<input class="inp" id="tjb" type="number" step="0.01" min="0" inputmode="decimal" style="font-size:20px;font-weight:700" placeholder="0,00"></label>
     <div id="tjd" class="muted" style="font-size:13px">Tiene que coincidir con las ventas con tarjeta: ${eur(tj)}.</div>
-    <div style="background:var(--soft);border-radius:12px;padding:12px 14px"><dl class="kv"><dt>Tendría que haber en el cajón</dt><dd><b>${eur(r2(CAJA.fondo+ef-retiradasCaja()))}</b></dd><dt>Has contado</dt><dd id="contado">—</dd></dl>
-      <div class="muted" style="font-size:12.5px;margin-top:4px">Cambio al abrir ${eur(r2(CAJA.fondo-entradasCaja()))}${entradasCaja()?' + cambio metido '+eur(entradasCaja()):''} + ventas en efectivo ${eur(ef)}${retiradasCaja()?' − dinero sacado '+eur(retiradasCaja()):''}.</div>
+    <div style="background:var(--soft);border-radius:12px;padding:12px 14px"><dl class="kv"><dt>Tendría que haber en el cajón</dt><dd><b>${eur(r2(CAJA.fondo+ef-retAntes()))}</b></dd><dt>Has contado</dt><dd id="contado">—</dd></dl>
+      <div class="muted" style="font-size:12.5px;margin-top:4px">Cambio al abrir ${eur(r2(CAJA.fondo-entradasCaja()))}${entradasCaja()?' + cambio metido '+eur(entradasCaja()):''} + ventas en efectivo ${eur(ef)}${retAntes()?' − dinero sacado '+eur(retAntes()):''}.</div>
+      ${retDespues()?`<div class="note" style="font-size:14px;margin-top:8px">Has apuntado «Sacar dinero» de <b>${eur(retDespues())}</b> después de contar: ese dinero estaba en el cajón al contar, así que <b>se resta del cambio que se queda</b> (paso 3).</div>`:''}
       <div id="desc" style="margin-top:8px"></div><div id="desc2" style="margin-top:8px"></div></div>
     <b style="font-size:16px;border-top:1px solid var(--line);padding-top:12px">3. Dinero que te llevas ahora al sobre</b><div class="muted" style="font-size:13px;margin-top:-8px">Lo que sacas del cajón al cerrar. No lo apuntes también en «Sacar dinero».</div>
     <input class="inp" id="cret" type="number" step="0.01" min="0" inputmode="decimal" style="font-size:22px;font-weight:700" placeholder="0,00" aria-label="Dinero que te llevas al sobre">
@@ -1350,16 +1358,16 @@ A.cierre=()=>{
     $$('[data-cf]').forEach(b=>b.onclick=()=>{conteoA={};$$('[data-fden]').forEach(x=>x.value='');pintaSubs(conteoA,'data-fden');$('#cfondo').value=b.dataset.cf;$('#cfondotot').textContent=eur(+b.dataset.cf);difA()});
     $$('[data-fden]').forEach(x=>x.oninput=()=>{conteoA[x.dataset.fden]=x.value;pintaSubs(conteoA,'data-fden');const t=sumaDen(conteoA);$('#cfondo').value=t?t.toFixed(2):'';$('#cfondotot').textContent=t?eur(t):'—';difA()});
     $('#cfondo').oninput=()=>{const v=parseFloat($('#cfondo').value);$('#cfondotot').textContent=isNaN(v)?'—':eur(v);difA()};
-    if($('#cabrirok'))$('#cabrirok').onclick=()=>{CAJA={abierta:true,desde:Date.now(),fondo:r2(dejaAnt),por:(user&&user.nm)||'—',billetes:Object.assign({},(CAJA&&CAJA.billetes)||{}),notas:[],difAbrir:0};cierreRes=null;conteo={};conteoA={};cierreConfirma=false;render();marcaPanel(true)};
+    if($('#cabrirok'))$('#cabrirok').onclick=()=>{CAJA={abierta:true,desde:Date.now(),fondo:r2(dejaAnt),por:(user&&user.nm)||'—',billetes:Object.assign({},(CAJA&&CAJA.billetes)||{}),notas:[],difAbrir:0};cierreRes=null;conteo={};tConteo=null;conteoA={};cierreConfirma=false;render();marcaPanel(true)};
     if($('#cimp'))$('#cimp').onclick=()=>imprimirResumen(cierreRes);
-    $('#cabrir').onclick=()=>{const f=parseFloat($('#cfondo').value);if(isNaN(f)){const el=$('#cfdif');if(el)el.innerHTML='<div class="note">Cuenta el dinero del cajón o escribe el total.</div>';return}const na=(($('#cnotaA')||{}).value||'').trim();CAJA={abierta:true,desde:Date.now(),fondo:r2(f),por:(user&&user.nm)||'—',billetes:Object.assign({},conteoA),notas:na?[{t:Date.now(),who:(user&&user.nm)||'',txt:na,mom:'abrir'}]:[],difAbrir:dejaAnt==null?null:r2(f-dejaAnt)};cierreRes=null;conteo={};conteoA={};cierreConfirma=false;render();marcaPanel(true)};
+    $('#cabrir').onclick=()=>{const f=parseFloat($('#cfondo').value);if(isNaN(f)){const el=$('#cfdif');if(el)el.innerHTML='<div class="note">Cuenta el dinero del cajón o escribe el total.</div>';return}const na=(($('#cnotaA')||{}).value||'').trim();CAJA={abierta:true,desde:Date.now(),fondo:r2(f),por:(user&&user.nm)||'—',billetes:Object.assign({},conteoA),notas:na?[{t:Date.now(),who:(user&&user.nm)||'',txt:na,mom:'abrir'}]:[],difAbrir:dejaAnt==null?null:r2(f-dejaAnt)};cierreRes=null;conteo={};tConteo=null;conteoA={};cierreConfirma=false;render();marcaPanel(true)};
     return;
   }
   const ef=cobradoPor(/^Efectivo/),tj=cobradoPor(/^Tarjeta/);
-  const upd=()=>{const c=contadoCaja();$('#contado').textContent=isNaN(c)?'—':eur(c);if(isNaN(c)){$('#desc').innerHTML='';return}const d=r2(c-(CAJA.fondo+ef-retiradasCaja()));$('#desc').innerHTML=Math.abs(d)<.005?'<div class="status">Cuadra.</div>':`<div class="note">${d>0?'Sobran':'Faltan'} ${eur(Math.abs(d))}. Puedes cerrar igualmente y explicarlo en las notas.</div>`;junto()};
+  const upd=()=>{const c=contadoCaja();$('#contado').textContent=isNaN(c)?'—':eur(c);if(isNaN(c)){$('#desc').innerHTML='';return}const d=r2(c-(CAJA.fondo+ef-retAntes()));$('#desc').innerHTML=Math.abs(d)<.005?'<div class="status">Cuadra.</div>':`<div class="note">${d>0?'Sobran':'Faltan'} ${eur(Math.abs(d))}. Puedes cerrar igualmente y explicarlo en las notas.</div>`;junto()};
   /* Efectivo y tarjeta juntos: si en uno falta lo que en el otro sobra, casi siempre es un cobro marcado con la forma de pago equivocada. */
   const junto=()=>{const c=contadoCaja(),v=parseFloat(($('#tjb')||{}).value),el=$('#desc2');if(!el)return;if(isNaN(c)||isNaN(v)){el.innerHTML='';return}
-    const de=r2(c-(CAJA.fondo+ef-retiradasCaja())),dt=r2(v-tj),dd=r2(de+dt);
+    const de=r2(c-(CAJA.fondo+ef-retAntes())),dt=r2(v-tj),dd=r2(de+dt);
     if(Math.abs(de)<.005&&Math.abs(dt)<.005){el.innerHTML='';return}
     el.innerHTML=Math.abs(dd)<.005?`<div class="status">Efectivo y tarjeta juntos cuadran: ${de<0?'falta':'sobra'} ${eur(Math.abs(de))} en efectivo y ${dt>0?'sobra':'falta'} lo mismo en tarjeta. Seguramente un cobro se marcó con la forma de pago equivocada.</div>`:`<div class="note">Efectivo y tarjeta juntos: ${dd>0?'sobran':'faltan'} ${eur(Math.abs(dd))}.</div>`};
   /* Dueño, 21 nov 2026: no se da por hecho que se deja el mismo cambio que al abrir. Se pone lo que se retira al sobre
@@ -1371,15 +1379,15 @@ A.cierre=()=>{
      caja empieza con lo que de verdad hay al abrir. */
   const arrastre=(()=>{const p=HIST.filter(h=>h&&h[7]&&h[7].hasta&&h[7].hasta<=CAJA.desde).sort((a,b)=>b[7].hasta-a[7].hasta)[0];if(!p)return 0;const x=p[7],dsc=+p[4]||0;
     return dsc>.005?r2(Math.max(0,dsc-(+x.retirado||0))):0})();
-  const minSobre=c=>{const so=r2(c-(CAJA.fondo+ef-retiradasCaja()));return Math.min(c,r2(Math.max(0,so)+arrastre))};
+  const minSobre=c=>{const so=r2(c-(CAJA.fondo+ef-retAntes()));return Math.min(r2(c-retDespues()),r2(Math.max(0,so)+arrastre))};
   function sobre(){const c=contadoCaja(),d=$('#cretd'),t=$('#cdejatot'),h=$('#cdeja');if(!t)return;
     if(isNaN(c)){t.textContent='—';h.value='';d.textContent='Cuenta primero el efectivo del cajón (paso 1). Lo que no retires se queda de cambio para mañana.';return}
     const m=minSobre(c);if(!retTocado)$('#cret').value=m>0?m.toFixed(2):'';
-    const r=parseFloat($('#cret').value)||0,dj=r2(c-r);h.value=dj;t.textContent=eur(dj);
-    const so=r2(Math.max(0,c-(CAJA.fondo+ef-retiradasCaja())));
+    const r=parseFloat($('#cret').value)||0,rx=retDespues(),dj=r2(c-r-rx);h.value=dj;t.textContent=eur(dj);
+    const so=r2(Math.max(0,c-(CAJA.fondo+ef-retAntes())));
     const aviso=m>0?`<div style="margin-top:6px">${so>0?`Sobran ${eur(so)} hoy`:''}${so>0&&arrastre?' y ':''}${arrastre?`${eur(arrastre)} sobraron en el último cierre y se quedaron en el cajón`:''}: ${eur(m)} van al sobre para que no pasen al cambio de mañana.${r<m-.005?' <span class="pill p-warn">Al sobre tiene que ir al menos '+eur(m)+'</span>':''}</div>`:'';
-    d.innerHTML=(dj<0?`<span class="pill p-bad">Retiras más de lo que hay</span> En el cajón hay ${eur(c)}.`:`${eur(c)} contado − ${eur(r)} al sobre = <b>${eur(dj)}</b> de cambio para mañana.`)+aviso}
-  $$('[data-den]').forEach(i=>i.oninput=()=>{conteo[i.dataset.den]=i.value;pintaSubs(conteo,'data-den');const t=sumaDen(conteo);$('#cnttot').textContent=t?eur(t):'—';upd();sobre()});$('#ctotal').oninput=()=>{const v=parseFloat($('#ctotal').value);if(!isNaN(v))$('#cnttot').textContent=eur(v);upd();sobre()};upd();
+    d.innerHTML=(dj<0?`<span class="pill p-bad">Retiras más de lo que hay</span> En el cajón hay ${eur(c)}.`:`${eur(c)} contado − ${eur(r)} al sobre${rx?` − ${eur(rx)} sacado después de contar`:''} = <b>${eur(dj)}</b> de cambio para mañana.`)+aviso}
+  $$('[data-den]').forEach(i=>i.oninput=()=>{conteo[i.dataset.den]=i.value;pintaSubs(conteo,'data-den');const t=sumaDen(conteo);tConteo=t>0?(tConteo||Date.now()):null;$('#cnttot').textContent=t?eur(t):'—';upd();sobre()});$('#ctotal').oninput=()=>{const v=parseFloat($('#ctotal').value);tConteo=!isNaN(v)?(tConteo||Date.now()):(sumaDen(conteo)>0?tConteo:null);if(!isNaN(v))$('#cnttot').textContent=eur(v);upd();sobre()};upd();
   $('#cret').oninput=()=>{retTocado=true;retB={};$$('[data-rden]').forEach(x=>x.value='');pintaSubs(retB,'data-rden');sobre()};
   $$('[data-rden]').forEach(x=>x.oninput=()=>{retTocado=true;retB[x.dataset.rden]=x.value;pintaSubs(retB,'data-rden');const t=sumaDen(retB);$('#cret').value=t?t.toFixed(2):'';sobre()});sobre();
   $('#tjb').oninput=e=>{const v=parseFloat(e.target.value);$('#tjd').innerHTML=isNaN(v)?`Tiene que coincidir con las ventas con tarjeta: ${eur(tj)}.`:Math.abs(v-tj)<.005?'<span class="pill p-ok">Coincide con las ventas con tarjeta</span>':`<span class="pill p-warn">${v>tj?'Sobran':'Faltan'} ${eur(Math.abs(v-tj))} en tarjeta</span> El programa tiene ${eur(tj)}.`;junto()};
@@ -1413,13 +1421,13 @@ A.cierre=()=>{
     if(!cierreConfirma){cierreConfirma=true;$('#cerrar').textContent='Pulsa otra vez para confirmar el cierre';setTimeout(()=>{cierreConfirma=false;const b=$('#cerrar');if(b)b.textContent='Cerrar caja'},6000);return}
     cierreConfirma=false;
     const c=contadoCaja(),tot=r2(COBROS.reduce((a,x)=>a+x.amt,0)),ot=r2(tot-ef-tj),dj=parseFloat($('#cdeja').value),dat=parseFloat($('#tjb').value),ret=parseFloat($('#cret').value);
-    const ahora=Date.now(),rd=retiradasCaja(),desc=isNaN(c)?0:r2(c-(CAJA.fondo+ef-rd));
-    const reg=[dmy(CAJA.desde||ahora)+(ymd(new Date(CAJA.desde||ahora))!==ymd(new Date(ahora))?' (cerrada el '+dmy(ahora)+' '+hhmm(ahora)+')':' '+hhmm(ahora)),(user&&user.nm)||'—',tot,tot,desc,0,true,{desde:CAJA.desde,hasta:ahora,abrio:CAJA.por,fondo:CAJA.fondo,difAbrir:CAJA.difAbrir==null?null:CAJA.difAbrir,ef,tj,ot,contado:isNaN(c)?null:c,datafono:isNaN(dat)?null:dat,deja:isNaN(dj)?Math.max(0,r2(CAJA.fondo+ef-rd-(isNaN(ret)?0:ret))):r2(dj),retirado:isNaN(ret)?0:r2(ret),retDurante:rd,retiradas:(CAJA.retiradas||[]).slice(),entradas:(CAJA.entradas||[]).slice(),nota:($('#nota').value||'').trim(),notas:(CAJA.notas||[]).slice(),cerro:(user&&user.nm)||'',cobros:COBROS.length,porHora:(()=>{const o={};COBROS.forEach(x=>{const h=String(new Date(x.t).getHours()).padStart(2,'0');o[h]=r2((o[h]||0)+(+x.amt||0))});return o})(),billetes:Object.assign({},conteo),mg:(()=>{try{return margenDe(SALES)}catch(e){return null}})()}];
+    const ahora=Date.now(),rx=retDespues(),rd=retAntes(),desc=isNaN(c)?0:r2(c-(CAJA.fondo+ef-rd));
+    const reg=[dmy(CAJA.desde||ahora)+(ymd(new Date(CAJA.desde||ahora))!==ymd(new Date(ahora))?' (cerrada el '+dmy(ahora)+' '+hhmm(ahora)+')':' '+hhmm(ahora)),(user&&user.nm)||'—',tot,tot,desc,0,true,{desde:CAJA.desde,hasta:ahora,abrio:CAJA.por,fondo:CAJA.fondo,difAbrir:CAJA.difAbrir==null?null:CAJA.difAbrir,ef,tj,ot,contado:isNaN(c)?null:c,datafono:isNaN(dat)?null:dat,deja:isNaN(dj)?Math.max(0,r2(CAJA.fondo+ef-rd-rx-(isNaN(ret)?0:ret))):r2(dj),retirado:r2((isNaN(ret)?0:ret)+rx),retDespues:rx,retDurante:rd,retiradas:(CAJA.retiradas||[]).slice(),entradas:(CAJA.entradas||[]).slice(),nota:($('#nota').value||'').trim(),notas:(CAJA.notas||[]).slice(),cerro:(user&&user.nm)||'',cobros:COBROS.length,porHora:(()=>{const o={};COBROS.forEach(x=>{const h=String(new Date(x.t).getHours()).padStart(2,'0');o[h]=r2((o[h]||0)+(+x.amt||0))});return o})(),billetes:Object.assign({},conteo),mg:(()=>{try{return margenDe(SALES)}catch(e){return null}})()}];
     /* Billetes y monedas que se quedan en el cajón: salen solos al abrir la caja siguiente (si se contó por billetes). */
-    const bd={};if(sumaDen(conteo)>0&&(Object.keys(retB).length||!(ret>0)))DEN.forEach((x,i)=>{const n=(+conteo[i]||0)-(+retB[i]||0);if(n>0)bd[i]=String(n)});
+    const bd={};if(!rx&&sumaDen(conteo)>0&&(Object.keys(retB).length||!(ret>0)))DEN.forEach((x,i)=>{const n=(+conteo[i]||0)-(+retB[i]||0);if(n>0)bd[i]=String(n)});
     reg[7].billetesDeja=bd;
     HIST.unshift(reg);cierreRes=reg;
-    SALES=[];COBROS=[];conteo={};conteoA=Object.assign({},bd);cierreHecho=false;
+    SALES=[];COBROS=[];conteo={};tConteo=null;conteoA=Object.assign({},bd);cierreHecho=false;
     ACCS.forEach(n=>{const a=ACC[n];if(a&&a.paid&&a.paidAt)a.hidden=true});
     CAJA={abierta:false,deja:reg[7].deja,billetes:Object.keys(bd).length?bd:null};
     render();marcaPanel(true);
@@ -2308,7 +2316,17 @@ function cargar(){let d;try{d=JSON.parse(localStorage.getItem(SK)||'null')}catch
   CAJA=d.CAJA||null;cierreRes=d.cierreRes||null;
   if(d.dia===hoyK()||(d.CAJA&&d.CAJA.abierta)){SALES=d.SALES||[];COBROS=d.COBROS||[];cierreHecho=false;if(!CAJA&&COBROS.length)CAJA={abierta:true,desde:COBROS[0].t||Date.now(),fondo:0,por:'—',auto:true}}
   else{SALES=[];COBROS=[];cierreHecho=false;ACCS.forEach(n=>{const a=ACC[n];if(a&&a.paid&&a.paidAt)a.hidden=true})}}
-cargar();try{sanea()}catch(e){}try{agrupaRefrescos()}catch(e){}try{achicaFotos()}catch(e){}
+/* 30 dic 2026: arreglo de una vez de los cierres del 28 y 29 dic. Ely contó el cajón y después apuntó «Sacar dinero» (60 € y 100 €)
+   para el sobre: salió «Sobran» y el dinero sacado se quedó como cambio. Erika lo confirmó al abrir el 30 contando 145,90 €. */
+function arreglo3012(){try{if(localStorage.getItem('ohk-fix3012'))return;
+  const nota='Corregido el 30 dic: el dinero sacado después de contar no se había restado del cambio que se quedaba.';
+  const fx=(hasta,f)=>{const h=HIST.find(x=>x&&x[7]&&x[7].hasta===hasta);if(h)f(h,h[7])};
+  fx(1798482888213,(h,x)=>{if(x.retDespues!=null)return;h[4]=0;Object.assign(x,{retDurante:0,retirado:60,retDespues:60,deja:170.4});(x.notas=x.notas||[]).push({t:Date.now(),who:'Isidro',txt:nota,mom:'cerrar'})});
+  fx(1798569228415,(h,x)=>{if(x.retDespues!=null)return;h[4]=0;Object.assign(x,{fondo:170.4,difAbrir:0,retDurante:0,retirado:100,retDespues:100,deja:145.9});(x.notas=x.notas||[]).push({t:Date.now(),who:'Isidro',txt:nota+' Se abrió con 230,40 € pero de verdad había 170,40 €.',mom:'cerrar'})});
+  if(CAJA&&CAJA.abierta&&CAJA.desde===1798625193012&&CAJA.difAbrir===-100)CAJA.difAbrir=0;
+  if(CAJA&&!CAJA.abierta&&CAJA.deja===245.9)CAJA.deja=145.9;
+  localStorage.setItem('ohk-fix3012','1');guardar()}catch(e){}}
+cargar();try{arreglo3012()}catch(e){}try{sanea()}catch(e){}try{agrupaRefrescos()}catch(e){}try{achicaFotos()}catch(e){}
 if(!aplicaConfig())aplicaEquipo(lsJ(EQK,null));
 addEventListener('online',()=>{if(panelSucio)subePanel();leeConfig()});
 setInterval(leeConfig,3*60e3); /* 10 dic 2026: cada 3 min, para recoger pronto el «Ha llegado» y las marcas de pedido del móvil */

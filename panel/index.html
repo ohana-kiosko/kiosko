@@ -518,6 +518,7 @@ function pagaExtra(id,despues){const x=camDe(id),S=saldoExtra(id),hoy=ymd(Date.n
      <label class="f">Cantidad que le pagas (€)<input class="inp" id="pe" type="text" inputmode="decimal" placeholder="Por ejemplo 12"></label>
      <div id="pv" class="muted" style="font-size:14px">Se descuenta de lo que le debes y el resto sigue pendiente.</div>
      <button class="btn big" id="potra" style="width:100%" disabled>Pagar esta cantidad</button></div>
+    <label class="f">Nota (opcional)<input class="inp" id="pnota" type="text" maxlength="120" placeholder="Por ejemplo: para tabaco"></label>
     <label class="f">Fecha del pago<input class="inp" id="pd" type="date" value="${hoy}" max="${hoy}"></label></section>`,(o,cierra)=>{
     const q=s=>o.querySelector(s),cant=()=>{const v=parseFloat(String(q('#pe').value).replace(',','.'));return isFinite(v)?r2(v):0};
     q('#pe').oninput=()=>{const e=cant(),b=q('#potra');
@@ -530,7 +531,7 @@ function pagaExtra(id,despues){const x=camDe(id),S=saldoExtra(id),hoy=ymd(Date.n
       c.pagosX=Array.isArray(c.pagosX)?c.pagosX:[];
       if(c.pagosX.some(p=>p.p===id&&p.at===at&&Math.abs(+p.eur-importe)<0.01&&Date.now()-(p.t||0)<10*60e3)){toast('Ese pago ya está registrado. No lo apunto dos veces.');return}
       btn.disabled=true;btn.textContent='Guardando…';
-      c.pagosX.push({id:'X'+Date.now().toString(36),p:id,at,min,precio:pr,eur:importe,t:Date.now(),nota:Math.abs(importe-t2)<.005?'':'Adelanto / pago parcial'});
+      c.pagosX.push({id:'X'+Date.now().toString(36),p:id,at,min,precio:pr,eur:importe,t:Date.now(),nota:((q('#pnota').value||'').trim().slice(0,120))||(Math.abs(importe-t2)<.005?'':'Adelanto / pago parcial')});
       if(await guardaCfg('Pago registrado: '+eur(importe)+'.')){cierra();despues&&despues()}else{c.pagosX=c.pagosX.filter(p=>!(p.p===id&&p.at===at&&Date.now()-p.t<60e3));btn.disabled=false;btn.textContent=txt}};
     q('#ptodo').onclick=()=>paga(tot,q('#ptodo'),'Pagar todo: '+eur(tot));
     q('#potra').onclick=()=>paga(cant(),q('#potra'),'Pagar '+eur(cant()))})}

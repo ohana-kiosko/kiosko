@@ -521,7 +521,7 @@ function pagaExtra(id,despues){const x=camDe(id),S=saldoExtra(id),hoy=ymd(Date.n
     <label class="f">Nota (opcional)<input class="inp" id="pnota" type="text" maxlength="120" placeholder="Por ejemplo: para tabaco"></label>
     <label class="f">Fecha del pago<input class="inp" id="pd" type="date" value="${hoy}" max="${hoy}"></label></section>`,(o,cierra)=>{
     const q=s=>o.querySelector(s),cant=()=>{const v=parseFloat(String(q('#pe').value).replace(',','.'));return isFinite(v)?r2(v):0};
-    q('#pe').oninput=()=>{const e=cant(),b=q('#potra');
+    q('#pe').oninput=()=>{const e=cant(),b=q('#potra'),bt=q('#ptodo');bt.disabled=e>0;bt.style.opacity=e>0?.4:1;
       if(!(e>0)){q('#pv').innerHTML='Se descuenta de lo que le debes y el resto sigue pendiente.';b.disabled=true;b.textContent='Pagar esta cantidad';return}
       if(e>tot+.005){q('#pv').innerHTML=`<span class="err">Es más de lo que le debes (${eur(tot)}).</span>`;b.disabled=true;b.textContent='Pagar esta cantidad';return}
       q('#pv').innerHTML=`Le pagas <b>${eur(e)}</b>. Le seguirás debiendo <b>${eur(r2(tot-e))}</b>.`;b.disabled=false;b.textContent='Pagar '+eur(e)};
@@ -533,7 +533,8 @@ function pagaExtra(id,despues){const x=camDe(id),S=saldoExtra(id),hoy=ymd(Date.n
       btn.disabled=true;btn.textContent='Guardando…';
       c.pagosX.push({id:'X'+Date.now().toString(36),p:id,at,min,precio:pr,eur:importe,t:Date.now(),nota:((q('#pnota').value||'').trim().slice(0,120))||(Math.abs(importe-t2)<.005?'':'Adelanto / pago parcial')});
       if(await guardaCfg('Pago registrado: '+eur(importe)+'.')){cierra();despues&&despues()}else{c.pagosX=c.pagosX.filter(p=>!(p.p===id&&p.at===at&&Date.now()-p.t<60e3));btn.disabled=false;btn.textContent=txt}};
-    q('#ptodo').onclick=()=>paga(tot,q('#ptodo'),'Pagar todo: '+eur(tot));
+    /* 30 dic 2026: el dueño pagó todo sin querer (quería 12 €): «Pagar todo» pide pulsar otra vez y no se puede con una cantidad escrita. */
+    let conf=false;q('#ptodo').onclick=()=>{if(cant()>0)return;const b=q('#ptodo');if(!conf){conf=true;b.textContent='Pulsa otra vez para pagar todo: '+eur(tot);setTimeout(()=>{conf=false;if(!b.disabled)b.textContent='Pagar todo: '+eur(tot)},5000);return}paga(tot,b,'Pagar todo: '+eur(tot))};
     q('#potra').onclick=()=>paga(cant(),q('#potra'),'Pagar '+eur(cant()))})}
 
 /* ---------- Compensar horas ordinarias no hechas con horas extra pendientes (lo valida el dueño) ---------- */

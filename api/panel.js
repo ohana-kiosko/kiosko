@@ -280,6 +280,19 @@ module.exports = async (req, res) => {
       }
       if (a === 'config') return res.status(200).json({ config: (await leer('kiosko/config.json')) || {} });
       if (a === 'configLog' && q === 'dueno') { const [lg, cp] = await Promise.all([leer('kiosko/config-log.json'), leer('kiosko/config-copias.json')]); return res.status(200).json({ log: (lg && lg.lista) || [], copias: ((cp && cp.lista) || []).map(x => ({ t: x.t, config: x.config })) }); }
+      // 1 ene 2027 (dueño): exportar para la gestoría. Devuelve el detalle de cada caja (cobros y tickets) entre dos fechas
+      // y los tickets guardados en la tablet antes de que existiera este detalle.
+      if (a === 'gestoria' && q === 'dueno') {
+        if (!hayRedis()) return res.status(400).json({ error: 'No hay base Redis' });
+        const de = String(req.query.desde || ''), ha = String(req.query.hasta || '');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(de) || !/^\d{4}-\d{2}-\d{2}$/.test(ha)) return res.status(400).json({ error: 'Fechas no válidas' });
+        const t0 = new Date(de + 'T00:00:00Z').getTime() - 2 * 864e5, t1 = new Date(ha + 'T23:59:59Z').getTime() + 2 * 864e5;
+        const ids = (await redis(['ZRANGEBYSCORE', 'kb:kiosko/vidx', String(t0), String(t1)])) || [];
+        const cajas = ids.length ? ((await redis(['MGET', ...ids.map(i => 'kb:kiosko/v/' + i)])) || []).map(x => { try { return JSON.parse(x) } catch (e) { return null } }).filter(Boolean) : [];
+        const meses = []; for (let d = new Date(de.slice(0, 7) + '-01T00:00:00Z'); d <= new Date(ha + 'T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + 1)) meses.push(d.toISOString().slice(0, 7));
+        const th = meses.length ? ((await redis(['MGET', ...meses.map(m => 'kb:kiosko/tkh/' + m)])) || []).flatMap(x => { try { return JSON.parse(x) || [] } catch (e) { return [] } }) : [];
+        return res.status(200).json({ cajas, tickets: th });
+      }
       if (a === 'todo' && q === 'dueno') {
         const [estado, config, vivo, regs, tab, dias] = await Promise.all([leer('kiosko/estado.json'), leer('kiosko/config.json'), leeVivo().catch(() => null), leeRegistros().catch(() => ({ lista: [] })), leeTablon().catch(() => ({ lista: [] })), leer('kiosko/dias.json').catch(() => null)]);
         return res.status(200).json({ estado: estado || null, config: config || {}, vivo: vivo || null, registros: regs.lista, avisos: tab.lista, dias: dias || {}, modo: hayRedis() ? 'redis' : 'blob' });
@@ -447,6 +460,25 @@ module.exports = async (req, res) => {
       return res.status(200).json({ ok: true, t: d.recibido });
     }
     // Crea el enlace de cobro del saldo pendiente de una cuenta. Anula los anteriores de la misma cuenta.
+    // 1 ene 2027: al cerrar cada caja la tablet manda sus cobros y tickets (para exportar a la gestoría). Se guarda tal cual, una vez por caja.
+    if (b.a === 'ventasCaja' && q === 'tpv') {
+      if (!hayRedis()) return res.status(400).json({ error: 'No hay base Redis' });
+      const x = b.caja || {}, cid = +x.cid;
+      if (!(cid > 1.7e12) || !Array.isArray(x.cobros) || !Array.isArray(x.tickets)) return res.status(400).json({ error: 'Datos no válidos' });
+      await redis(['SET', 'kb:kiosko/v/' + cid, JSON.stringify({ cid, desde: +x.desde || 0, cobros: x.cobros.slice(0, 5000), tickets: x.tickets.slice(0, 5000), recibido: Date.now() })]);
+      await redis(['ZADD', 'kb:kiosko/vidx', String(cid), String(cid)]);
+      return res.status(200).json({ ok: true });
+    }
+    // Tickets guardados en la tablet antes de lo anterior (desde el 8 dic 2026), por meses; se juntan sin repetir.
+    if (b.a === 'ticketsHist' && q === 'tpv') {
+      if (!hayRedis()) return res.status(400).json({ error: 'No hay base Redis' });
+      const mes = String(b.mes || ''), L = Array.isArray(b.tickets) ? b.tickets.slice(0, 20000) : null;
+      if (!/^\d{4}-\d{2}$/.test(mes) || !L) return res.status(400).json({ error: 'Datos no válidos' });
+      const ya = JSON.parse((await redis(['GET', 'kb:kiosko/tkh/' + mes])) || '[]'), M = new Map();
+      ya.concat(L).forEach(t => { if (t && t.n != null && t.t) M.set(t.n + '|' + t.t, t) });
+      await redis(['SET', 'kb:kiosko/tkh/' + mes, JSON.stringify([...M.values()].sort((a, b) => a.t - b.t))]);
+      return res.status(200).json({ ok: true, n: M.size });
+    }
     if (b.a === 'enlace' && q === 'tpv') {
       const amt = Math.round(+b.amt * 100), accId = String(b.accId || '').slice(0, 80), acc = String(b.acc || '').slice(0, 60);
       if (!(amt >= 50) || !accId) return res.status(400).json({ error: 'Importe o cuenta no válidos (mínimo 0,50 €)' });

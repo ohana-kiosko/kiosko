@@ -1427,6 +1427,7 @@ A.cierre=()=>{
     const bd={};if(!rx&&sumaDen(conteo)>0&&(Object.keys(retB).length||!(ret>0)))DEN.forEach((x,i)=>{const n=(+conteo[i]||0)-(+retB[i]||0);if(n>0)bd[i]=String(n)});
     reg[7].billetesDeja=bd;
     HIST.unshift(reg);cierreRes=reg;
+    try{guardaVentasCaja(reg[7],COBROS)}catch(e){}
     SALES=[];COBROS=[];conteo={};tConteo=null;conteoA=Object.assign({},bd);cierreHecho=false;
     ACCS.forEach(n=>{const a=ACC[n];if(a&&a.paid&&a.paidAt)a.hidden=true});
     CAJA={abierta:false,deja:reg[7].deja,billetes:Object.keys(bd).length?bd:null};
@@ -1952,6 +1953,21 @@ function ticketCompleto(name){const a=ACC[name];const l=Object.keys(a.items).map
   const desc=(a.descs||[]).map(d=>[d.lab,d.amt]);if(a.pct)desc.push(['Codigo '+a.pct.code+' '+a.pct.val+'%',accGross(name)*a.pct.val/100]);
   const tot=accTotal(name);return {completa:true,cuenta:name,abierta:a.opened,t:Date.now(),l,desc,tot,pagos:(a.parts||[]).map(p=>({i:p.i,how:p.how,t:p.t})),pagado:a.paid,pend:Math.max(0,r2(tot-a.paid))}}
 const TKK='ohk-tickets';let TKS=(()=>{try{return JSON.parse(localStorage.getItem(TKK)||'[]')}catch(e){return []}})();
+/* 1 ene 2027 (dueño): exportar ventas para la gestoría desde el móvil. Al cerrar cada caja se manda al servidor el detalle de sus
+   cobros (con las correcciones y anulaciones) y sus tickets; si no hay internet se queda en cola (ohk-vsub) y se reintenta.
+   Una vez, se mandan también los tickets que ya había en la tablet (desde el 8 dic 2026). No cambia nada de la caja. */
+const VSUB='ohk-vsub';
+function guardaVentasCaja(x,cob){const q=(()=>{try{return JSON.parse(localStorage.getItem(VSUB)||'[]')}catch(e){return []}})();
+  q.push({cid:x.hasta,desde:x.desde,cobros:(cob||[]).map(c=>({t:c.t,amt:c.amt,how:c.how,who:c.who&&c.who.nm?c.who.nm:c.who,vid:c.vid,acc:c.acc,anula:c.anula?1:0,nota:c.nota||'',ref:c.ref})),
+    tickets:TKS.filter(t=>t.t>=(x.desde||0)&&t.t<=x.hasta).map(t=>({n:t.n,t:t.t,tot:t.tot,how:t.how,who:t.who,l:t.l}))});
+  try{localStorage.setItem(VSUB,JSON.stringify(q.slice(-60)))}catch(e){}setTimeout(mandaVentas,500)}
+let mandandoV=false;
+async function mandaVentas(){if(mandandoV||!PANEL||navigator.onLine===false)return;mandandoV=true;
+  try{let q=JSON.parse(localStorage.getItem(VSUB)||'[]');
+    while(q.length){await panelApi('POST','ventasCaja',{caja:q[0]});q.shift();localStorage.setItem(VSUB,JSON.stringify(q))}
+    if(!localStorage.getItem('ohk-tkh-ok')&&TKS.length){const M={};TKS.forEach(t=>{const m=ymd(new Date(t.t)).slice(0,7);(M[m]=M[m]||[]).push({n:t.n,t:t.t,tot:t.tot,how:t.how,who:t.who,l:t.l})});
+      for(const [mes,L] of Object.entries(M))for(let i=0;i<L.length;i+=800)await panelApi('POST','ticketsHist',{mes,tickets:L.slice(i,i+800)});
+      localStorage.setItem('ohk-tkh-ok','1')}}catch(e){}finally{mandandoV=false}}
 function archivaTicket(t,aid){try{TKS.unshift(Object.assign({},t,aid?{aid}:{}));TKS=TKS.slice(0,3000);localStorage.setItem(TKK,JSON.stringify(TKS))}catch(e){}}
 function buscaTickets(q){q=norm(String(q||'').trim());const L=TKS.filter(t=>{if(!q)return true;if(String(t.n)===q)return true;const d=new Date(t.t);
   const txt=norm([t.cuenta===QUICK?'venta rapida directa':t.cuenta,t.how,t.who,d.toLocaleDateString('es-ES'),d.toLocaleDateString('sv-SE'),...t.l.map(x=>x[1])].join(' '));return q.split(/\s+/).every(w=>txt.includes(w))});return L.slice(0,40)}
@@ -2333,6 +2349,7 @@ setInterval(leeConfig,3*60e3); /* 10 dic 2026: cada 3 min, para recoger pronto e
 setInterval(()=>{try{if(current().id==='pedidos'&&$('#modal').hidden&&document.visibilityState==='visible'){pedLeido=Date.now();leeConfig()}}catch(e){}},60e3);
 setInterval(()=>{if(panelSucio&&Date.now()-panelUlt>(VIVO_MODO==='redis'?55:170)*60e3)subePanel()},5*60e3);
 setInterval(()=>subeVivo(false),15e3);
+setInterval(()=>{try{mandaVentas()}catch(e){}},5*60e3);setTimeout(()=>{try{mandaVentas()}catch(e){}},30e3); /* 1 ene 2027: detalle de cajas para la gestoría */
 setTimeout(()=>{leeConfig();if(Date.now()-panelUlt>10*60e3)subePanel()},2500);
 /* Dueño, 20 nov 2026: si algo falla al pintar, no se bloquea todo: se arreglan los datos raros y sale un aviso rojo abajo. */
 /* Dueño, 20 nov 2026: las fotos de producto se guardan pequeñas (máx. 360 px, JPEG). Tres fotos sin reducir ocupaban

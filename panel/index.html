@@ -1054,6 +1054,108 @@ function fichaCal(d){const hoy=ymd(Date.now()),U=umbrales(),D=datosDias().D,y=D[
 function vBalance(){return vBalanceMes()}
 function aBalance(){aBalanceMes()}
 
+/* ===== Exportar para la gestoría (dueño, 1 ene 2027) =====
+   Cajas › «Exportar para la gestoría»: mensual o trimestral, año y periodo, Excel (.xlsx) o CSV (con ; y comas decimales, como
+   las descargas del Ohana Surf Manager). Hojas: Ventas (una fila por ticket, y las rectificaciones en negativo), Resumen diario,
+   Totales (por tipo de IVA y por forma de pago) y Movimientos de caja (apertura, cambio metido, retiradas: no son ventas).
+   Los importes salen de los cobros de cada caja (que es lo que suma el cierre) y se comparan con el cierre de caja de ese día.
+   Cajas anteriores al 1 ene 2027: tickets guardados en la tablet (desde el 8 dic 2026) y anulaciones de las anotaciones;
+   si no hay tickets, el total del cierre por forma de pago. IVA de hostelería: 10 % en todas las ventas. */
+const GIVA=10;
+const gHoy=new Date(),gMesPas=gHoy.getMonth()===0?[gHoy.getFullYear()-1,12]:[gHoy.getFullYear(),gHoy.getMonth()];
+let GEST={tipo:'mes',ano:gMesPas[0],mes:gMesPas[1],tri:Math.ceil(gMesPas[1]/3),fmt:'xlsx'};
+function gestoriaCard(){const a0=2026,a1=new Date().getFullYear(),M=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+  const sel=(id,opts,v)=>`<select class="inp" id="${id}">${opts.map(([k,t])=>`<option value="${k}"${String(k)===String(v)?' selected':''}>${t}</option>`).join('')}</select>`;
+  return `<section class="card"><h2>Exportar para la gestoría</h2>
+   <div class="seg" style="display:flex;gap:6px;margin:6px 0 12px">${[['mes','Exportar informe mensual'],['tri','Exportar informe trimestral']].map(([k,t])=>`<button class="btn sm ${GEST.tipo===k?'pri':''}" style="flex:1" data-gtipo="${k}">${t}</button>`).join('')}</div>
+   <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+    <label class="f">Año${sel('gano',Array.from({length:a1-a0+1},(_,i)=>[a0+i,a0+i]),GEST.ano)}</label>
+    ${GEST.tipo==='mes'?`<label class="f">Mes${sel('gmes',M.map((m,i)=>[i+1,m]),GEST.mes)}</label>`:`<label class="f">Trimestre${sel('gtri',[[1,'1T (ene-mar)'],[2,'2T (abr-jun)'],[3,'3T (jul-sep)'],[4,'4T (oct-dic)']],GEST.tri)}</label>`}</div>
+   <div class="seg" style="display:flex;gap:6px;margin:12px 0">${[['xlsx','Excel (.xlsx)'],['csv','CSV']].map(([k,t])=>`<button class="btn sm ${GEST.fmt===k?'pri':''}" style="flex:1" data-gfmt="${k}">${t}</button>`).join('')}</div>
+   <button class="btn big" id="gdesc" style="width:100%;background:#1F9D5A;color:#fff;border-color:#1F9D5A">Descargar</button>
+   <p class="muted" style="margin:8px 0 0;font-size:13px">Ventas con su ticket, base, IVA (10 %), total y forma de pago; devoluciones y rectificaciones; resumen de cada día; totales por IVA y forma de pago; y aparte los movimientos de caja (cambio al abrir y retiradas), que no son ventas.</p></section>`}
+function aGestoria(){$$('[data-gtipo]').forEach(b=>b.onclick=()=>{GEST.tipo=b.dataset.gtipo;pinta()});$$('[data-gfmt]').forEach(b=>b.onclick=()=>{GEST.fmt=b.dataset.gfmt;pinta()});
+  const on=(id,k)=>{const e=$('#'+id);if(e)e.onchange=()=>{GEST[k]=+e.value}};on('gano','ano');on('gmes','mes');on('gtri','tri');
+  const b=$('#gdesc');if(b)b.onclick=async()=>{b.disabled=true;b.textContent='Preparando…';try{await exportaGestoria()}catch(e){toast('No se pudo preparar: '+(e.message||e))}b.disabled=false;b.textContent='Descargar'}}
+const r2g=n=>Math.round((+n||0)*100)/100;
+const fechaEs=d=>d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4);
+async function exportaGestoria(){
+  const A=GEST.ano,m0=GEST.tipo==='mes'?GEST.mes:(GEST.tri-1)*3+1,m1=GEST.tipo==='mes'?GEST.mes:m0+2;
+  const desde=A+'-'+String(m0).padStart(2,'0')+'-01',hasta=ymd(new Date(A,m1,0).getTime());
+  const per=GEST.tipo==='mes'?A+'-'+String(m0).padStart(2,'0'):GEST.tri+'T '+A;
+  const D=await api('GET','gestoria&desde='+desde+'&hasta='+hasta);
+  const R=datosGestoria(desde,hasta,D);
+  const nom='Kiosko Ohana - ventas '+per+(GEST.tipo==='mes'?' (mensual)':' (trimestral)');
+  const hojas=hojasGestoria(R,per);
+  if(GEST.fmt==='csv')bajaArchivo(nom+'.csv',new Blob(['\ufeff'+csvGestoria(hojas)],{type:'text/csv;charset=utf-8'}));
+  else bajaArchivo(nom+'.xlsx',xlsxBlob(hojas));
+  const nV=R.dias.reduce((a,d)=>a+d.n,0);toast(R.ventas.length?'Descargado'+(nV?': '+nV+' ventas.':'.'):'Descargado. No hay ventas en ese periodo.')}
+function datosGestoria(desde,hasta,D){
+  const vistos=new Set(),C=cierres().filter(c=>{const d=ymd(c.desde||c.hasta);if(d<desde||d>hasta||vistos.has(+c.hasta))return false;vistos.add(+c.hasta);return true}).sort((a,b)=>a.hasta-b.hasta);
+  const det=new Map((D.cajas||[]).map(x=>[+x.cid,x])),TK=new Map();(D.tickets||[]).forEach(t=>{if(t&&t.t)TK.set(t.n+'|'+t.t,t)});
+  const tks=[...TK.values()],ventas=[],movs=[],dias={};
+  C.forEach(c=>{const dia=ymd(c.desde||c.hasta),x=det.get(+c.hasta),ini=c.desde||0,fin=+c.hasta,L=[];
+    const pon=(o)=>{o.dia=dia;o.base=r2g(o.total/(1+GIVA/100));o.iva=r2g(o.total-o.base);L.push(o)};
+    if(x){const G=new Map();(x.cobros||[]).forEach(cb=>{if(cb.anula){pon({t:cb.t,tk:cb.vid!=null?cb.vid:'',total:r2g(cb.amt),pago:cb.how,tipo:'Rectificación',obs:(cb.vid!=null?'Corrige el ticket nº '+cb.vid:'Corrige un cobro de las '+hhmm(cb.ref||cb.t))+(cb.nota?'. Motivo: '+cb.nota:'')});return}
+        const k=cb.vid!=null?'v'+cb.vid:'t'+cb.t,g=G.get(k)||{t:cb.t,tk:cb.vid!=null?cb.vid:'',total:0,hows:new Set()};g.total=r2g(g.total+(+cb.amt||0));g.hows.add(cb.how);if(cb.t<g.t)g.t=cb.t;G.set(k,g)});
+      G.forEach(g=>pon({t:g.t,tk:g.tk,total:g.total,pago:[...g.hows].join(' + '),tipo:'Venta',obs:''}))}
+    else{const T=tks.filter(t=>t.t>=ini&&t.t<=fin);
+      if(T.length){T.forEach(t=>pon({t:t.t,tk:t.n,total:r2g(t.tot),pago:t.how,tipo:'Venta',obs:''}));
+        (c.notas||[]).forEach(n=>{const m=/Anulada la venta (?:nº (\d+)|de las (\d\d:\d\d)) \(([\d.,]+) €, ([^)]+)\)/.exec(n.txt||'');if(m)pon({t:n.t||fin,tk:m[1]||'',total:-r2g(parseFloat(m[3].replace(/\./g,'').replace(',','.'))),pago:m[4],tipo:'Rectificación',obs:(m[1]?'Anula el ticket nº '+m[1]:'Anula la venta de las '+m[2])+((/Motivo: (.*)$/.exec(n.txt)||[])[1]?'. Motivo: '+/Motivo: (.*)$/.exec(n.txt)[1]:'')})})}
+      else[['Efectivo',c.ef],['Tarjeta (datáfono)',c.tj],['Online / otros',c.ot]].forEach(([h,v])=>{if(Math.abs(+v||0)>.004)pon({t:fin,tk:'',total:r2g(v),pago:h,tipo:'Venta',obs:'Sin detalle de tickets: total del cierre de caja'})})}
+    L.sort((a,b)=>a.t-b.t);ventas.push(...L);
+    const d=dias[dia]||(dias[dia]={dia,n:0,total:0,base:0,iva:0,rect:0,ef:0,tj:0,ot:0,cierre:0});
+    L.forEach(v=>{d.total=r2g(d.total+v.total);d.base=r2g(d.base+v.base);d.iva=r2g(d.iva+v.iva);if(v.tipo==='Venta'&&!v.obs)d.n++;if(v.tipo==='Rectificación')d.rect=r2g(d.rect+v.total)});
+    d.ef=r2g(d.ef+(+c.ef||0));d.tj=r2g(d.tj+(+c.tj||0));d.ot=r2g(d.ot+(+c.ot||0));d.cierre=r2g(d.cierre+(+c.ventas||0));
+    const ent=(c.entradas||[]).reduce((a,e)=>a+(+e.amt||0),0);
+    movs.push({dia,t:c.desde||fin,tipo:'Cambio al abrir (fondo de caja)',imp:r2g((+c.fondo||0)-ent),quien:c.abrio||'',obs:''});
+    (c.entradas||[]).forEach(e=>movs.push({dia,t:e.t,tipo:'Cambio metido en el cajón',imp:r2g(e.amt),quien:e.who||'',obs:e.nota||''}));
+    (c.retiradas||[]).forEach(e=>movs.push({dia,t:e.t,tipo:'Retirada de efectivo durante el día',imp:-r2g(e.amt),quien:e.who||'',obs:e.nota||''}));
+    const rAlCerrar=r2g((+c.retirado||0)-(+c.retDespues||0));if(rAlCerrar>.004)movs.push({dia,t:fin,tipo:'Retirada de efectivo al cerrar (sobre)',imp:-rAlCerrar,quien:c.cerro||'',obs:''});
+    movs.push({dia,t:fin,tipo:'Cambio que se deja para el día siguiente',imp:r2g(c.deja),quien:c.cerro||'',obs:c.contado==null?'Sin contar':(Math.abs(+c.desc||0)<.005?'Cuadra':(c.desc>0?'Sobran ':'Faltan ')+eur(Math.abs(c.desc)).replace(' €','')+' €')})});
+  return {ventas,dias:Object.values(dias).sort((a,b)=>a.dia<b.dia?-1:1),movs,desde,hasta}}
+function hojasGestoria(R,per){const S=(f)=>r2g(R.ventas.reduce((a,v)=>a+f(v),0)),SD=k=>r2g(R.dias.reduce((a,d)=>a+d[k],0));
+  const ventas=[['Fecha','Hora','Nº de ticket','Base imponible','Tipo de IVA','Importe del IVA','Importe total','Método de pago','Tipo','Observaciones']]
+    .concat(R.ventas.map(v=>[fechaEs(v.dia),hhmm(v.t),v.tk===''?'':String(v.tk),v.base,GIVA+' %',v.iva,v.total,v.pago,v.tipo,v.obs]));
+  ventas.push([],['Total','','',S(v=>v.base),'',S(v=>v.iva),S(v=>v.total),'','','']);
+  const dias=[['Fecha','Nº de ventas','Base imponible','IVA','Total ventas','Devoluciones y rectificaciones (incluidas)','Efectivo','Tarjeta (datáfono)','Online / otros','Total cierre de caja','Diferencia','Comprobación']]
+    .concat(R.dias.map(d=>[fechaEs(d.dia),{i:d.n},d.base,d.iva,d.total,d.rect,d.ef,d.tj,d.ot,d.cierre,r2g(d.total-d.cierre),Math.abs(d.total-d.cierre)<.005?'Cuadra':'No cuadra: revisar']));
+  dias.push([],['Total',{i:SD('n')},SD('base'),SD('iva'),SD('total'),SD('rect'),SD('ef'),SD('tj'),SD('ot'),SD('cierre'),r2g(SD('total')-SD('cierre')),Math.abs(SD('total')-SD('cierre'))<.005?'Cuadra':'No cuadra: revisar']);
+  const tot=SD('total'),base=r2g(tot/(1+GIVA/100));
+  const totales=[['Kiosko Ohana Surf 3 Piedras · ventas '+per],['Del '+fechaEs(R.desde)+' al '+fechaEs(R.hasta)],[],
+    ['Por tipo de IVA','Base imponible','Importe del IVA','Importe total'],[GIVA+' %',SD('base'),SD('iva'),tot],[],
+    ['Por método de pago (cierres de caja)','Importe total'],['Efectivo',SD('ef')],['Tarjeta (datáfono)',SD('tj')],['Online / otros',SD('ot')],['Total',SD('cierre')],[],
+    ['Devoluciones y rectificaciones (ya restadas del total)',SD('rect')],['Nº de ventas',{i:SD('n')}],[],
+    ['Comprobación','Importe'],['Total de las ventas (tickets)',tot],['Total de los cierres de caja',SD('cierre')],['Diferencia',r2g(tot-SD('cierre'))],
+    [Math.abs(tot-SD('cierre'))<.005?'Las ventas coinciden con los cierres de caja.':'Hay días que no cuadran: mira la hoja «Resumen diario».'],[],
+    ['Los movimientos internos de caja (cambio al abrir, cambio metido y retiradas de efectivo) no son ventas ni ingresos: van aparte, en la hoja «Movimientos de caja».']];
+  const movs=[['Movimientos internos de caja · NO son ventas ni ingresos'],[],['Fecha','Hora','Movimiento','Importe','Quién','Observaciones']]
+    .concat(R.movs.map(m=>[fechaEs(m.dia),hhmm(m.t),m.tipo,m.imp,m.quien,m.obs]));
+  return [['Ventas',ventas],['Resumen diario',dias],['Totales',totales],['Movimientos de caja',movs]]}
+function csvGestoria(hojas){const c=v=>{if(v&&v.i!=null)return String(v.i);if(typeof v==='number')return String(v.toFixed(2)).replace('.',',');const s=String(v==null?'':v);return /[;"\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
+  return hojas.map(([nm,F])=>[[nm.toUpperCase()]].concat(F).map(f=>f.map(c).join(';')).join('\r\n')).join('\r\n\r\n')+'\r\n'}
+function bajaArchivo(nom,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=nom;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}
+/* Excel .xlsx hecho aquí mismo (zip sin comprimir), sin librerías: funciona sin internet extra y en cualquier móvil. */
+function xlsxBlob(hojas){const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'');
+  const col=i=>{let s='';i++;while(i){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26)}return s};
+  const hoja=F=>{const W=[];F.forEach(f=>f.forEach((v,i)=>{const l=(typeof v==='number'||(v&&v.i!=null))?10:String(v==null?'':v).length;W[i]=Math.min(60,Math.max(W[i]||8,l+2))}));
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols>'+W.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')+'</cols><sheetData>'+
+    F.map((f,r)=>`<row r="${r+1}">`+f.map((v,i)=>{const ref=col(i)+(r+1),neg=r===0||/^(Fecha|Por tipo de IVA|Por método de pago|Comprobación|Total)$|^Por método/.test(String(f[0]));
+      if(v===''||v==null)return '';if(v.i!=null)return `<c r="${ref}" s="${neg?1:0}"><v>${v.i}</v></c>`;if(typeof v==='number')return `<c r="${ref}" s="${neg?3:2}"><v>${v}</v></c>`;return `<c r="${ref}" t="inlineStr" s="${neg?1:0}"><is><t xml:space="preserve">${esc(v)}</t></is></c>`}).join('')+'</row>').join('')+'</sheetData></worksheet>'};
+  const files=[['[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+hojas.map((h,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')+'</Types>'],
+    ['_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+    ['xl/workbook.xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'+hojas.map((h,i)=>`<sheet name="${esc(h[0])}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')+'</sheets></workbook>'],
+    ['xl/_rels/workbook.xml.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+hojas.map((h,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')+`<Relationship Id="rId${hojas.length+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="4" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>']]
+    .concat(hojas.map((h,i)=>['xl/worksheets/sheet'+(i+1)+'.xml',hoja(h[1])]));
+  const enc=new TextEncoder(),T=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+  const crc=b=>{let c=0xFFFFFFFF;for(let i=0;i<b.length;i++)c=T[(c^b[i])&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0};
+  const partes=[],cen=[];let off=0;const u16=v=>[v&255,(v>>8)&255],u32=v=>[v&255,(v>>8)&255,(v>>16)&255,(v>>>24)&255];
+  files.forEach(([nm,txt])=>{const n=enc.encode(nm),d=enc.encode(txt),c=crc(d);
+    const h=new Uint8Array([0x50,0x4b,3,4,...u16(20),...u16(0x0800),...u16(0),...u16(0),...u16(0x21),...u32(c),...u32(d.length),...u32(d.length),...u16(n.length),...u16(0)]);
+    partes.push(h,n,d);cen.push(new Uint8Array([0x50,0x4b,1,2,...u16(20),...u16(20),...u16(0x0800),...u16(0),...u16(0),...u16(0x21),...u32(c),...u32(d.length),...u32(d.length),...u16(n.length),...u16(0),...u16(0),...u16(0),...u16(0),...u32(0),...u32(off)]),n);off+=h.length+n.length+d.length});
+  const cl=cen.reduce((a,b)=>a+b.length,0);
+  return new Blob([...partes,...cen,new Uint8Array([0x50,0x4b,5,6,0,0,0,0,...u16(files.length),...u16(files.length),...u32(cl),...u32(off),0,0])],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})}
 function vCajas(){
   /* 26 dic 2026 (dueño): «¿por qué no me pones lo que hay en cada día en la caja en directo? La venta, los retirados, el efectivo
      y el datáfono. Y el descuadre». Arriba la caja de hoy (en directo si está abierta) y debajo una fila por día. */
@@ -1088,8 +1190,8 @@ function vCajas(){
     const i=cierres().indexOf(c);
     lista+=`<button class="it" data-ci="${i}"><div class="sp"><div class="t">${hhmm(c.desde||c.hasta)}–${cierreTxt(c)} · ${esc(c.cerro||'')}</div><div class="s">Efectivo ${eur(c.ef)} · Tarjeta ${eur(c.tj)}</div></div>
       <div><div class="n">${eur(c.ventas)}</div><div style="text-align:right">${Math.abs(c.desc||0)<.005?'<span class="pill p-ok">Cuadra</span>':`<span class="pill ${c.desc>0?'p-warn':'p-bad'}">${c.desc>0?'+':''}${eur(c.desc)}</span>`}</div></div></button>`});
-  return ahora+tabla+`${grafMes(L)}${vPersonal()}<section class="card"><h2>Cierres de caja (${L.length})</h2><div class="list">${lista||'<p class="muted" style="margin:0">No hay cierres este mes.</p>'}</div></section>`}
-function aCajas(){activaGraf();$$('[data-pper]').forEach(b=>b.onclick=()=>{PPER=b.dataset.pper;lsP('ohp-pper',PPER);pinta()});$('#mp').onclick=()=>{MES=mesMas(MES,-1);pinta()};$('#mn').onclick=()=>{MES=mesMas(MES,1);pinta()};
+  return ahora+tabla+`${grafMes(L)}${vPersonal()}${gestoriaCard()}<section class="card"><h2>Cierres de caja (${L.length})</h2><div class="list">${lista||'<p class="muted" style="margin:0">No hay cierres este mes.</p>'}</div></section>`}
+function aCajas(){activaGraf();aGestoria();$$('[data-pper]').forEach(b=>b.onclick=()=>{PPER=b.dataset.pper;lsP('ohp-pper',PPER);pinta()});$('#mp').onclick=()=>{MES=mesMas(MES,-1);pinta()};$('#mn').onclick=()=>{MES=mesMas(MES,1);pinta()};
   $$('[data-ci]').forEach(b=>b.onclick=()=>verCierre(cierres()[+b.dataset.ci]))}
 const DEN=[['50 €',50],['20 €',20],['10 €',10],['5 €',5],['2 €',2],['1 €',1],['0,50 €',.5],['0,20 €',.2],['0,10 €',.1],['0,05 €',.05],['0,02 €',.02],['0,01 €',.01]];
 function hoja(html,a){const o=document.createElement('div');o.className='sheet';o.innerHTML='<div role="dialog" aria-modal="true">'+html+'</div>';document.body.appendChild(o);
